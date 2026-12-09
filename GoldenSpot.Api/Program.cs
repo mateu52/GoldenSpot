@@ -100,6 +100,20 @@ var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
 {
+    // Sample data (user "explorer" + 10 spots) when the database is (almost) empty.
+    // A failure (e.g. migrations not applied yet) is logged and doesn't stop the API.
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var seedLogger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+    try
+    {
+        await DbSeeder.SeedAsync(db, seedLogger);
+    }
+    catch (Exception ex)
+    {
+        seedLogger.LogError(ex, "Database seeding failed. Did you run 'dotnet ef database update'?");
+    }
+
     app.MapOpenApi();                 // /openapi/v1.json
     app.MapScalarApiReference(o =>    // /scalar/v1
     {
