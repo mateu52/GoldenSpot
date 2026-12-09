@@ -1,0 +1,362 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import { getErrorMessage, spotsApi } from '../api/client';
+import type { ConditionsResponse, GoldenHourWeatherResponse, PhotoSpotResponse, TimeWindow } from '../api/types';
+import { Button, Section, TagChip } from '../components/ui';
+import type { SpotsStackScreenProps } from '../navigation/types';
+import { colors, radius, ratingColors, ratingLabels, spacing } from '../theme';
+import { addDays, formatClock, formatDate, formatTimeSpan, formatWindow, timeOfDayLabels } from '../utils/format';
+
+type Day = 'today' | 'tomorrow';
+
+export default function SpotDetailsScreen({ route, navigation }: SpotsStackScreenProps<'SpotDetails'>) {
+  const { spotId } = route.params;
+  const [spot, setSpot] = useState<PhotoSpotResponse | null>(route.params.spot ?? null);
+  const [spotError, setSpotError] = useState<string | null>(null);
+
+  const [day, setDay] = useState<Day>('today');
+  /** Local date at the spot for "today", learned from the first conditions response. */
+  const [todayAtSpot, setTodayAtSpot] = useState<string | null>(null);
+  const [conditions, setConditions] = useState<ConditionsResponse | null>(null);
+  const [conditionsError, setConditionsError] = useState<string | null>(null);
+  const [conditionsLoading, setConditionsLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  /** Ignores responses from superseded requests (e.g. quick Dziś/Jutro toggling). */
+  const conditionsRequest = useRef(0);
+
+  const loadSpot = useCallback(async () => {
+    try {
+      setSpotError(null);
+      const fresh = await spotsApi.get(spotId);
+      setSpot(fresh);
+      navigation.setOptions({ title: fresh.title });
+    } catch (e) {
+      setSpotError(getErrorMessage(e));
+    }
+  }, [spotId, navigation]);
+
+  const loadConditions = useCallback(async () => {
+    const requestId = ++conditionsRequest.current;
+    setConditionsLoading(true);
+    setConditionsError(null);
+    try {
+      const date = day === 'tomorrow' && todayAtSpot ? addDays(todayAtSpot, 1) : undefined;
+      const result = await spotsApi.conditions(spotId, date);
+      if (requestId !== conditionsRequest.current) return;
+      setConditions(result);
+      if (!date) setTodayAtSpot(result.date);
+    } catch (e) {
+      if (requestId === conditionsRequest.current) setConditionsError(getErrorMessage(e));
+    } finally {
+      if (requestId === conditionsRequest.current) setConditionsLoading(false);
+    }
+  }, [spotId, day, todayAtSpot]);
+
+  useEffect(() => {
+    loadSpot();
+  }, [loadSpot]);
+
+  // Only `day` should trigger a refetch; todayAtSpot is filled in by the first (today) response.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    loadConditions();
+  }, [spotId, day]);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await Promise.all([loadSpot(), loadConditions()]);
+    setRefreshing(false);
+  };
+
+  if (!spot) {
+    return (
+      <View style={styles.centered}>
+        {spotError ? (
+          <>
+            <Text style={styles.errorText}>{spotError}</Text>
+            <Button title="Spróbuj ponownie" variant="outline" icon="refresh" onPress={loadSpot} />
+          </>
+        ) : (
+          <ActivityIndicator color={colors.gold} size="large" />
+        )}
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView
+      contentContainerStyle={styles.content}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.gold} colors={[colors.gold]} />}
+    >
+      {spot.imageUrl ? (
+        <Image source={{ uri: spot.imageUrl }} style={styles.hero} />
+      ) : (
+        <View style={[styles.hero, styles.heroPlaceholder]}>
+          <Ionicons name="image-outline" size={44} color={colors.textFaint} />
+        </View>
+      )}
+
+      <View style={styles.titleBlock}>
+        <Text style={styles.title}>{spot.title}</Text>
+        <Text style={styles.meta}>
+          @{spot.authorUsername} · {spot.latitude.toFixed(4)}, {spot.longitude.toFixed(4)}
+        </Text>
+        {spot.tags.length > 0 && (
+          <View style={styles.tags}>
+            {spot.tags.map((tag) => (
+              <TagChip key={tag} label={tag} />
+            ))}
+          </View>
+        )}
+      </View>
+
+      {spot.description && (
+        <Section title="Opis" icon="document-text-outline">
+          <Text style={styles.body}>{spot.description}</Text>
+        </Section>
+      )}
+
+      <Section title="Ustawienia aparatu" icon="camera-outline">
+        <Text style={styles.body}>{spot.cameraSettings || 'Autor nie podał ustawień.'}</Text>
+        <View style={styles.inlineRow}>
+          <Ionicons name="time-outline" size={14} color={colors.gold} />
+          <Text style={styles.muted}>Najlepsza pora: {timeOfDayLabels[spot.bestTimeOfDay]}</Text>
+        </View>
+      </Section>
+
+      <View style={styles.dayToggle}>
+        {(['today', 'tomorrow'] as const).map((d) => {
+          const active = d === day;
+          return (
+            <Pressable
+              key={d}
+              onPress={() => setDay(d)}
+              disabled={d === 'tomorrow' && !todayAtSpot}
+              style={[styles.dayOption, active && styles.dayOptionActive]}
+            >
+              <Text style={[styles.dayOptionText, active && styles.dayOptionTextActive]}>
+                {d === 'today' ? 'Dziś' : 'Jutro'}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <ConditionsView conditions={conditions} loading={conditionsLoading} error={conditionsError} onRetry={loadConditions} />
+    </ScrollView>
+  );
+}
+
+function ConditionsView({
+  conditions,
+  loading,
+  error,
+  onRetry,
+}: {
+  conditions: ConditionsResponse | null;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+}) {
+  if (loading && !conditions) {
+    return (
+      <Section title="Warunki" icon="partly-sunny-outline">
+        <ActivityIndicator color={colors.gold} />
+      </Section>
+    );
+  }
+  if (error) {
+    return (
+      <Section title="Warunki" icon="partly-sunny-outline">
+        <Text style={styles.errorText}>{error}</Text>
+        <Button title="Spróbuj ponownie" variant="outline" icon="refresh" onPress={onRetry} />
+      </Section>
+    );
+  }
+  if (!conditions) return null;
+
+  const { sun, weather } = conditions;
+
+  return (
+    <View style={[styles.conditions, loading && { opacity: 0.5 }]}>
+      <Text style={styles.dateLine}>
+        {formatDate(conditions.date)} · {conditions.timeZone}
+      </Text>
+
+      <View style={styles.summary}>
+        <Ionicons name="sparkles-outline" size={18} color={colors.gold} />
+        <Text style={styles.summaryText}>{conditions.summary}</Text>
+      </View>
+
+      {sun.note && (
+        <View style={styles.note}>
+          <Ionicons name="information-circle-outline" size={16} color={colors.textMuted} />
+          <Text style={styles.muted}>{sun.note}</Text>
+        </View>
+      )}
+
+      <Section title="Rano" icon="sunny-outline">
+        <WindowRow kind="blue" label="Niebieska godzina" window={sun.morningBlueHour} />
+        <WindowRow kind="gold" label="Złota godzina" window={sun.morningGoldenHour} />
+        <ClockRow icon="arrow-up-outline" label="Wschód" value={formatClock(sun.sunrise)} />
+        <ForecastView forecast={weather.morningGoldenHour} />
+      </Section>
+
+      <Section title="Wieczór" icon="moon-outline">
+        <WindowRow kind="gold" label="Złota godzina" window={sun.eveningGoldenHour} />
+        <ClockRow icon="arrow-down-outline" label="Zachód" value={formatClock(sun.sunset)} />
+        <WindowRow kind="blue" label="Niebieska godzina" window={sun.eveningBlueHour} />
+        <ForecastView forecast={weather.eveningGoldenHour} />
+      </Section>
+
+      <Section title="Pogoda teraz" icon="cloud-outline">
+        {weather.available && weather.current ? (
+          <View style={styles.statsRow}>
+            <Stat label="Temp." value={weather.current.temperatureC != null ? `${Math.round(weather.current.temperatureC)}°C` : '—'} />
+            <Stat label="Zachmurzenie" value={weather.current.cloudCover != null ? `${weather.current.cloudCover}%` : '—'} />
+            <Stat
+              label="Widoczność"
+              value={weather.current.visibilityMeters != null ? `${(weather.current.visibilityMeters / 1000).toFixed(0)} km` : '—'}
+            />
+          </View>
+        ) : (
+          <Text style={styles.muted}>{weather.message ?? 'Dane pogodowe są niedostępne.'}</Text>
+        )}
+        {weather.current?.description && <Text style={styles.muted}>{weather.current.description}</Text>}
+        <Text style={styles.faint}>
+          Długość dnia: {formatTimeSpan(sun.dayLength)} · Górowanie: {formatClock(sun.solarNoon)}
+        </Text>
+      </Section>
+    </View>
+  );
+}
+
+function WindowRow({ kind, label, window }: { kind: 'gold' | 'blue'; label: string; window: TimeWindow }) {
+  const accent = kind === 'gold' ? colors.gold : colors.blue;
+  return (
+    <View style={[styles.windowRow, { backgroundColor: kind === 'gold' ? colors.goldSoft : colors.blueSoft }]}>
+      <View style={[styles.dot, { backgroundColor: accent }]} />
+      <Text style={styles.windowLabel}>{label}</Text>
+      <Text style={[styles.windowValue, { color: accent }]}>{formatWindow(window)}</Text>
+    </View>
+  );
+}
+
+function ClockRow({ icon, label, value }: { icon: 'arrow-up-outline' | 'arrow-down-outline'; label: string; value: string }) {
+  return (
+    <View style={styles.clockRow}>
+      <Ionicons name={icon} size={14} color={colors.textMuted} />
+      <Text style={styles.muted}>{label}</Text>
+      <Text style={styles.clockValue}>{value}</Text>
+    </View>
+  );
+}
+
+function ForecastView({ forecast }: { forecast: GoldenHourWeatherResponse | null }) {
+  if (!forecast) {
+    return <Text style={styles.faint}>Brak prognozy dla tej złotej godziny.</Text>;
+  }
+  const color = ratingColors[forecast.rating];
+  return (
+    <View style={styles.forecast}>
+      <View style={styles.forecastHeader}>
+        <View style={[styles.ratingPill, { borderColor: color }]}>
+          <Text style={[styles.ratingText, { color }]}>{ratingLabels[forecast.rating]}</Text>
+        </View>
+        <Text style={styles.faint}>prognoza na {formatClock(forecast.forecastTime)}</Text>
+      </View>
+      <Text style={styles.body}>{forecast.assessment}</Text>
+      <View style={styles.statsRow}>
+        <Stat label="Chmury" value={pct(forecast.cloudCover)} />
+        <Stat label="Niskie" value={pct(forecast.cloudCoverLow)} />
+        <Stat label="Średnie" value={pct(forecast.cloudCoverMid)} />
+        <Stat label="Wysokie" value={pct(forecast.cloudCoverHigh)} />
+      </View>
+    </View>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.stat}>
+      <Text style={styles.statValue}>{value}</Text>
+      <Text style={styles.statLabel}>{label}</Text>
+    </View>
+  );
+}
+
+const pct = (v: number | null) => (v != null ? `${v}%` : '—');
+
+const styles = StyleSheet.create({
+  centered: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.lg,
+    padding: spacing.xl,
+    backgroundColor: colors.background,
+  },
+  content: { padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.xxl },
+  hero: { width: '100%', aspectRatio: 4 / 3, borderRadius: radius.lg, backgroundColor: colors.surfaceRaised },
+  heroPlaceholder: { alignItems: 'center', justifyContent: 'center' },
+  titleBlock: { gap: spacing.sm },
+  title: { color: colors.text, fontSize: 26, fontWeight: '800', letterSpacing: -0.3 },
+  meta: { color: colors.textMuted, fontSize: 13 },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs + 2 },
+  body: { color: colors.text, fontSize: 15, lineHeight: 22 },
+  muted: { color: colors.textMuted, fontSize: 14, lineHeight: 20, flexShrink: 1 },
+  faint: { color: colors.textFaint, fontSize: 12 },
+  errorText: { color: colors.danger, fontSize: 14, textAlign: 'center' },
+  inlineRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  dayToggle: {
+    flexDirection: 'row',
+    backgroundColor: colors.surface,
+    borderRadius: radius.pill,
+    padding: 4,
+    alignSelf: 'center',
+  },
+  dayOption: { paddingVertical: spacing.sm, paddingHorizontal: spacing.xl, borderRadius: radius.pill },
+  dayOptionActive: { backgroundColor: colors.gold },
+  dayOptionText: { color: colors.textMuted, fontWeight: '600' },
+  dayOptionTextActive: { color: colors.background },
+  conditions: { gap: spacing.lg },
+  dateLine: { color: colors.textMuted, fontSize: 13, textAlign: 'center' },
+  summary: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    alignItems: 'flex-start',
+    backgroundColor: colors.goldSoft,
+    borderRadius: radius.md,
+    padding: spacing.md,
+  },
+  summaryText: { color: colors.text, fontSize: 14, lineHeight: 20, flex: 1 },
+  note: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start' },
+  windowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderRadius: radius.sm,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+  },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  windowLabel: { color: colors.text, fontSize: 14, flex: 1 },
+  windowValue: { fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  clockRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md },
+  clockValue: { color: colors.text, fontSize: 14, fontWeight: '600', marginLeft: 'auto', fontVariant: ['tabular-nums'] },
+  forecast: {
+    gap: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    paddingTop: spacing.md,
+  },
+  forecastHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  ratingPill: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: spacing.sm + 2, paddingVertical: 2 },
+  ratingText: { fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.8 },
+  statsRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  stat: { alignItems: 'center', flex: 1 },
+  statValue: { color: colors.text, fontSize: 16, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  statLabel: { color: colors.textFaint, fontSize: 11, marginTop: 2 },
+});

@@ -71,6 +71,15 @@ builder.Services.AddControllers()
 
 builder.Services.AddProblemDetails();
 
+// CORS for the Expo dev tooling (Expo web on :8081, browser-based debuggers). Native Android/iOS
+// requests don't use CORS at all, so this only matters for browser origins. Development only.
+const string DevCorsPolicy = "DevCors";
+builder.Services.AddCors(options =>
+    options.AddPolicy(DevCorsPolicy, policy => policy
+        .AllowAnyOrigin()
+        .AllowAnyHeader()
+        .AllowAnyMethod()));
+
 builder.Services.AddOpenApi(options =>
 {
     options.AddDocumentTransformer<BearerSecurityTransformer>();
@@ -89,7 +98,16 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-app.UseHttpsRedirection();
+if (app.Environment.IsDevelopment())
+{
+    app.UseCors(DevCorsPolicy);
+}
+else
+{
+    // In Development the mobile app talks plain HTTP (10.0.2.2 / LAN IP), and a redirect to
+    // https://localhost would be unreachable from the emulator or phone.
+    app.UseHttpsRedirection();
+}
 
 app.UseAuthentication();
 app.UseAuthorization();

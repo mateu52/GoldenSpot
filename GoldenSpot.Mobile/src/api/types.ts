@@ -1,0 +1,145 @@
+// TypeScript mirrors of the C# DTOs in GoldenSpot.Api/DTOs and Entities.
+// Enums are serialized as strings (JsonStringEnumConverter). DateTime/DateTimeOffset arrive as
+// ISO 8601 strings; DateTimeOffset values carry the spot's local UTC offset.
+
+/** ISO 8601 timestamp, e.g. "2026-12-09T15:12:00+01:00". */
+export type IsoDateTime = string;
+/** Calendar date "yyyy-MM-dd" (C# DateOnly). */
+export type IsoDate = string;
+/** C# TimeSpan, e.g. "07:45:12.3456789". */
+export type TimeSpanString = string;
+
+// ---- Entities/TimeOfDay.cs ----
+export type TimeOfDay =
+  | 'Any'
+  | 'Sunrise'
+  | 'GoldenHourMorning'
+  | 'Morning'
+  | 'Midday'
+  | 'Afternoon'
+  | 'GoldenHourEvening'
+  | 'Sunset'
+  | 'BlueHour'
+  | 'Night';
+
+// ---- DTOs/AuthDtos.cs ----
+export interface RegisterRequest {
+  email: string;
+  username: string;
+  password: string;
+}
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface AuthResponse {
+  token: string;
+  expiresAt: IsoDateTime;
+  userId: number;
+  username: string;
+  email: string;
+}
+
+// ---- DTOs/PhotoSpotDtos.cs ----
+export interface PhotoSpotRequest {
+  title: string;
+  description?: string | null;
+  latitude: number;
+  longitude: number;
+  bestTimeOfDay: TimeOfDay;
+  cameraSettings?: string | null;
+  imageUrl?: string | null;
+  tags?: string[] | null;
+}
+
+export interface PhotoSpotResponse {
+  id: number;
+  title: string;
+  description: string | null;
+  latitude: number;
+  longitude: number;
+  bestTimeOfDay: TimeOfDay;
+  cameraSettings: string | null;
+  imageUrl: string | null;
+  createdAt: IsoDateTime;
+  authorId: number;
+  authorUsername: string;
+  tags: string[];
+}
+
+export interface PhotoSpotQuery {
+  tag?: string;
+  bestTimeOfDay?: TimeOfDay;
+}
+
+// ---- DTOs/ConditionsDtos.cs ----
+export type ShootingRating = 'Excellent' | 'Good' | 'Fair' | 'Poor';
+
+export interface TimeWindow {
+  start: IsoDateTime | null;
+  end: IsoDateTime | null;
+}
+
+export interface SunTimesResponse {
+  sunrise: IsoDateTime | null;
+  solarNoon: IsoDateTime;
+  sunset: IsoDateTime | null;
+  dayLength: TimeSpanString;
+  morningBlueHour: TimeWindow;
+  morningGoldenHour: TimeWindow;
+  eveningGoldenHour: TimeWindow;
+  eveningBlueHour: TimeWindow;
+  note: string | null;
+}
+
+export interface CurrentWeatherResponse {
+  time: IsoDateTime;
+  temperatureC: number | null;
+  cloudCover: number | null;
+  visibilityMeters: number | null;
+  weatherCode: number | null;
+  description: string | null;
+}
+
+export interface GoldenHourWeatherResponse {
+  forecastTime: IsoDateTime;
+  cloudCover: number | null;
+  cloudCoverLow: number | null;
+  cloudCoverMid: number | null;
+  cloudCoverHigh: number | null;
+  visibilityMeters: number | null;
+  weatherCode: number | null;
+  description: string | null;
+  rating: ShootingRating;
+  assessment: string;
+}
+
+export interface WeatherResponse {
+  available: boolean;
+  message: string | null;
+  current: CurrentWeatherResponse | null;
+  morningGoldenHour: GoldenHourWeatherResponse | null;
+  eveningGoldenHour: GoldenHourWeatherResponse | null;
+}
+
+export interface ConditionsResponse {
+  latitude: number;
+  longitude: number;
+  date: IsoDate;
+  timeZone: string;
+  sun: SunTimesResponse;
+  weather: WeatherResponse;
+  summary: string;
+}
+
+// ---- ASP.NET Core error bodies ----
+export interface ProblemDetails {
+  type?: string;
+  title?: string;
+  status?: number;
+  detail?: string;
+  /** Present on 400 ValidationProblemDetails: field name -> messages. */
+  errors?: Record<string, string[]>;
+}
