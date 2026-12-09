@@ -9,7 +9,7 @@ namespace GoldenSpot.Api.Controllers;
 [ApiController]
 [Route("api/spots")]
 [Produces("application/json")]
-public class PhotoSpotsController(IPhotoSpotService spotService) : ControllerBase
+public class PhotoSpotsController(IPhotoSpotService spotService, ISunAndWeatherService conditions) : ControllerBase
 {
     /// <summary>Lists all spots, optionally filtered by tag and/or best time of day.</summary>
     [HttpGet]
@@ -24,6 +24,19 @@ public class PhotoSpotsController(IPhotoSpotService spotService) : ControllerBas
     {
         var spot = await spotService.GetByIdAsync(id, ct);
         return spot is null ? NotFound() : Ok(spot);
+    }
+
+    /// <summary>Golden/blue hour times and cloud forecast at the spot. <c>date</c> (yyyy-MM-dd) defaults to today at the spot.</summary>
+    [HttpGet("{id:int}/conditions")]
+    [ProducesResponseType<ConditionsResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ConditionsResponse>> GetConditions(int id, [FromQuery] DateOnly? date, CancellationToken ct)
+    {
+        var spot = await spotService.GetByIdAsync(id, ct);
+        if (spot is null)
+            return NotFound();
+
+        return Ok(await conditions.GetConditionsAsync(spot.Latitude, spot.Longitude, date, ct));
     }
 
     [Authorize]

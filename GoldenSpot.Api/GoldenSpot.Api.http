@@ -29,6 +29,18 @@ Accept: application/json
 GET {{GoldenSpot.Api_HostAddress}}/api/spots/1
 Accept: application/json
 
+### Spot conditions: golden/blue hour + cloud forecast (public; date optional, defaults to today at the spot)
+GET {{GoldenSpot.Api_HostAddress}}/api/spots/1/conditions
+Accept: application/json
+
+### Spot conditions for a specific date (forecast available up to 16 days ahead)
+GET {{GoldenSpot.Api_HostAddress}}/api/spots/1/conditions?date=2026-12-12
+Accept: application/json
+
+### Conditions for any coordinates (public)
+GET {{GoldenSpot.Api_HostAddress}}/api/conditions?lat=49.2013&lon=20.0712
+Accept: application/json
+
 ### Create spot (auth)
 POST {{GoldenSpot.Api_HostAddress}}/api/spots
 Authorization: Bearer {{token}}

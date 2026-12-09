@@ -6,6 +6,7 @@ using GoldenSpot.Api.Options;
 using GoldenSpot.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
 
@@ -49,6 +50,21 @@ builder.Services.AddAuthorization();
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IPhotoSpotService, PhotoSpotService>();
+builder.Services.AddScoped<ISunAndWeatherService, SunAndWeatherService>();
+builder.Services.AddSingleton(TimeProvider.System);
+
+// Weather (Open-Meteo) with in-memory caching
+builder.Services.AddMemoryCache();
+builder.Services.AddOptions<OpenMeteoOptions>()
+    .Bind(builder.Configuration.GetSection(OpenMeteoOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+builder.Services.AddHttpClient<IWeatherClient, OpenMeteoClient>((sp, client) =>
+{
+    var options = sp.GetRequiredService<IOptions<OpenMeteoOptions>>().Value;
+    client.BaseAddress = new Uri(options.BaseUrl);
+    client.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
+});
 
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
