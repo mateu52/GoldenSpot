@@ -19,7 +19,9 @@ import {
 import { getErrorMessage, spotsApi, type LocalImage } from '../api/client';
 import type { PhotoSpotRequest, TimeOfDay } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import LocationPickerMap from '../components/LocationPickerMap';
 import { Button, CenteredMessage, ErrorBox, Section, TagChip, TextField, type IconName } from '../components/ui';
+import type { Coordinates } from '../hooks/useUserLocation';
 import type { RootTabScreenProps } from '../navigation/types';
 import { colors, radius, spacing } from '../theme';
 import { timeOfDayLabels } from '../utils/format';
@@ -199,6 +201,8 @@ function AddSpotForm({ navigation }: Pick<RootTabScreenProps<'AddSpotTab'>, 'nav
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
   const [photo, setPhoto] = useState<PickedPhoto | null>(null);
   const [submitStage, setSubmitStage] = useState<'upload' | 'save' | null>(null);
+  // Off while a finger is on the mini-map, so panning the map doesn't scroll the form.
+  const [scrollEnabled, setScrollEnabled] = useState(true);
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -207,6 +211,19 @@ function AddSpotForm({ navigation }: Pick<RootTabScreenProps<'AddSpotTab'>, 'nav
   };
 
   const tagPreview = parseTags(form.tags);
+
+  const pinLatitude = parseCoordinate(form.latitude);
+  const pinLongitude = parseCoordinate(form.longitude);
+  const pinCoordinate: Coordinates | null =
+    Math.abs(pinLatitude) <= 90 && Math.abs(pinLongitude) <= 180
+      ? { latitude: pinLatitude, longitude: pinLongitude }
+      : null; // NaN fails both comparisons
+
+  const setFromMap = ({ latitude, longitude }: Coordinates) => {
+    setForm((prev) => ({ ...prev, latitude: latitude.toFixed(6), longitude: longitude.toFixed(6) }));
+    setFieldErrors((prev) => ({ ...prev, latitude: undefined, longitude: undefined }));
+    setGpsAccuracy(null);
+  };
 
   const fillFromGps = async () => {
     setLocating(true);
@@ -307,7 +324,7 @@ function AddSpotForm({ navigation }: Pick<RootTabScreenProps<'AddSpotTab'>, 'nav
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" scrollEnabled={scrollEnabled}>
         <Text style={styles.intro}>Podziel się miejscem, w którym światło robi robotę.</Text>
 
         <Section title="Miejsce" icon="camera-outline">
@@ -435,6 +452,11 @@ function AddSpotForm({ navigation }: Pick<RootTabScreenProps<'AddSpotTab'>, 'nav
           {gpsAccuracy !== null && (
             <Text style={styles.hint}>Pozycja z GPS, dokładność ok. {Math.round(gpsAccuracy)} m.</Text>
           )}
+          <LocationPickerMap
+            coordinate={pinCoordinate}
+            onChange={setFromMap}
+            onInteractionChange={(active) => setScrollEnabled(!active)}
+          />
           <View style={styles.coordsRow}>
             <View style={styles.coord}>
               <TextField

@@ -38,3 +38,27 @@ export function useUserLocation(): Coordinates | null {
 
   return coords;
 }
+
+export type LocateResult =
+  | { status: 'ok'; coords: Coordinates; accuracy: number | null }
+  | { status: 'denied' }
+  | { status: 'error' };
+
+/**
+ * One-off fresh GPS fix (asks for permission if needed). Used by "Wyśrodkuj na mnie" and the
+ * GPS button when adding a spot, where a stale cached position would be wrong.
+ */
+export async function locateOnce(accuracy = Location.Accuracy.High): Promise<LocateResult> {
+  try {
+    const { status } = await Location.requestForegroundPermissionsAsync();
+    if (status !== 'granted') return { status: 'denied' };
+    const position = await Location.getCurrentPositionAsync({ accuracy });
+    return {
+      status: 'ok',
+      coords: { latitude: position.coords.latitude, longitude: position.coords.longitude },
+      accuracy: position.coords.accuracy ?? null,
+    };
+  } catch {
+    return { status: 'error' };
+  }
+}
