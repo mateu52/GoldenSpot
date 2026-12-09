@@ -1,5 +1,5 @@
 import axios, { AxiosError } from 'axios';
-import { Platform } from 'react-native';
+import { Platform, type ImageURISource } from 'react-native';
 
 import { API_BASE_URL, API_TIMEOUT_MS } from '../config';
 import type {
@@ -75,6 +75,18 @@ export interface LocalImage {
 export function resolveImageUrl(url: string | null | undefined): string | null {
   if (!url) return null;
   return url.startsWith('/uploads/') ? `${API_BASE_URL}${url}` : url;
+}
+
+/**
+ * Wikimedia (the seed photos) answers 403 to the default okhttp User-Agent that Android uses
+ * for images, and asks clients to identify themselves, so remote images send this one.
+ */
+const IMAGE_HEADERS = { 'User-Agent': 'GoldenSpot/1.0 (React Native)' };
+
+/** `<Image source>` for a spot photo (relative /uploads/ path or absolute URL), or null if none. */
+export function imageSource(url: string | null | undefined): ImageURISource | null {
+  const uri = resolveImageUrl(url);
+  return uri ? { uri, headers: IMAGE_HEADERS } : null;
 }
 
 async function buildImageForm(image: LocalImage): Promise<FormData> {

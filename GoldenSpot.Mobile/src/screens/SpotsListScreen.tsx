@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
-import { getErrorMessage, resolveImageUrl, spotsApi } from '../api/client';
+import { getErrorMessage, imageSource, spotsApi } from '../api/client';
 import type { PhotoSpotResponse } from '../api/types';
 import SpotsMap from '../components/SpotsMap';
 import { Button, CenteredMessage, TagChip, type IconName } from '../components/ui';
@@ -132,8 +132,8 @@ function SpotCard({
   onOpen: () => void;
 }) {
   const [imageFailed, setImageFailed] = useState(false);
-  const imageUri = resolveImageUrl(spot.imageUrl);
-  const showImage = !!imageUri && !imageFailed;
+  const image = imageSource(spot.imageUrl);
+  const showImage = !!image && !imageFailed;
   const distance = userLocation
     ? distanceKm(userLocation.latitude, userLocation.longitude, spot.latitude, spot.longitude)
     : null;
@@ -142,7 +142,7 @@ function SpotCard({
     <Pressable onPress={onOpen} style={({ pressed }) => [styles.card, pressed && { opacity: 0.9 }]}>
       <View style={styles.imageWrap}>
         {showImage ? (
-          <Image source={{ uri: imageUri! }} style={styles.image} onError={() => setImageFailed(true)} />
+          <Image source={image!} style={styles.image} onError={() => setImageFailed(true)} />
         ) : (
           <View style={[styles.image, styles.placeholder]}>
             <Ionicons name="image-outline" size={36} color={colors.textFaint} />
