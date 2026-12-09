@@ -1,0 +1,151 @@
+using GoldenSpot.Api.Data;
+using GoldenSpot.Api.DTOs;
+using GoldenSpot.Api.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace GoldenSpot.Api.Services;
+
+public enum SpotOperationStatus
+{
+    Success,
+    NotFound,
+    Forbidden,
+}
+
+public interface IPhotoSpotService
+{
+    Task<List<PhotoSpotResponse>> GetAllAsync(PhotoSpotQuery query, CancellationToken ct);
+    Task<PhotoSpotResponse?> GetByIdAsync(int id, CancellationToken ct);
+    Task<PhotoSpotResponse> CreateAsync(PhotoSpotRequest request, int userId, CancellationToken ct);
+    Task<(SpotOperationStatus Status, PhotoSpotResponse? Spot)> UpdateAsync(
+        int id, PhotoSpotRequest request, int userId, CancellationToken ct);
+    Task<SpotOperationStatus> DeleteAsync(int id, int userId, CancellationToken ct);
+}
+
+public class PhotoSpotService(AppDbContext db) : IPhotoSpotService
+{
+    public async Task<List<PhotoSpotResponse>> GetAllAsync(PhotoSpotQuery query, CancellationToken ct)
+    {
+        var spots = db.PhotoSpots.AsNoTracking();
+
+        if (!string.IsNullOrWhiteSpace(query.Tag))
+        {
+            var tag = NormalizeTag(query.Tag);
+            spots = spots.Where(s => s.Tags.Any(t => t.Name == tag));
+        }
+
+        if (query.BestTimeOfDay is { } time)
+            spots = spots.Where(s => s.BestTimeOfDay == time);
+
+        return await spots
+            .OrderByDescending(s => s.CreatedAt)
+            .Select(ToResponse)
+            .ToListAsync(ct);
+    }
+
+    public Task<PhotoSpotResponse?> GetByIdAsync(int id, CancellationToken ct) =>
+        db.PhotoSpots.AsNoTracking()
+            .Where(s => s.Id == id)
+            .Select(ToResponse)
+            .FirstOrDefaultAsync(ct);
+
+    public async Task<PhotoSpotResponse> CreateAsync(PhotoSpotRequest request, int userId, CancellationToken ct)
+    {
+        var spot = new PhotoSpot { Title = request.Title, UserId = userId };
+        Apply(spot, request);
+        spot.Tags = await ResolveTagsAsync(request.Tags, ct);
+
+        db.PhotoSpots.Add(spot);
+        await db.SaveChangesAsync(ct);
+
+        return (await GetByIdAsync(spot.Id, ct))!;
+    }
+
+    public async Task<(SpotOperationStatus Status, PhotoSpotResponse? Spot)> UpdateAsync(
+        int id, PhotoSpotRequest request, int userId, CancellationToken ct)
+    {
+        var spot = await db.PhotoSpots.Include(s => s.Tags).FirstOrDefaultAsync(s => s.Id == id, ct);
+        if (spot is null)
+            return (SpotOperationStatus.NotFound, null);
+        if (spot.UserId != userId)
+            return (SpotOperationStatus.Forbidden, null);
+
+        Apply(spot, request);
+        var tags = await ResolveTagsAsync(request.Tags, ct);
+        spot.Tags.Clear();
+        foreach (var tag in tags)
+            spot.Tags.Add(tag);
+
+        await db.SaveChangesAsync(ct);
+
+        return (SpotOperationStatus.Success, await GetByIdAsync(spot.Id, ct));
+    }
+
+    public async Task<SpotOperationStatus> DeleteAsync(int id, int userId, CancellationToken ct)
+    {
+        var spot = await db.PhotoSpots.FirstOrDefaultAsync(s => s.Id == id, ct);
+        if (spot is null)
+            return SpotOperationStatus.NotFound;
+        if (spot.UserId != userId)
+            return SpotOperationStatus.Forbidden;
+
+        db.PhotoSpots.Remove(spot);
+        await db.SaveChangesAsync(ct);
+        return SpotOperationStatus.Success;
+    }
+
+    private static void Apply(PhotoSpot spot, PhotoSpotRequest request)
+    {
+        spot.Title = request.Title.Trim();
+        spot.Description = request.Description;
+        spot.Latitude = request.Latitude;
+        spot.Longitude = request.Longitude;
+        spot.BestTimeOfDay = request.BestTimeOfDay;
+        spot.CameraSettings = request.CameraSettings;
+        spot.ImageUrl = request.ImageUrl;
+    }
+
+    /// <summary>
+    /// Returns tracked Tag entities for the given names, creating any that don't exist yet.
+    /// Names are trimmed, lower-cased and de-duplicated.
+    /// </summary>
+    private async Task<List<Tag>> ResolveTagsAsync(IEnumerable<string>? names, CancellationToken ct)
+    {
+        var normalized = (names ?? [])
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .Select(NormalizeTag)
+            .Distinct()
+            .ToList();
+
+        if (normalized.Count == 0)
+            return [];
+
+        var existing = await db.Tags.Where(t => normalized.Contains(t.Name)).ToListAsync(ct);
+        var missing = normalized
+            .Except(existing.Select(t => t.Name))
+            .Select(name => new Tag { Name = name });
+
+        return [.. existing, .. missing];
+    }
+
+    private static string NormalizeTag(string name)
+    {
+        var tag = name.Trim().ToLowerInvariant();
+        return tag.Length > 50 ? tag[..50] : tag;
+    }
+
+    private static readonly System.Linq.Expressions.Expression<Func<PhotoSpot, PhotoSpotResponse>> ToResponse =
+        s => new PhotoSpotResponse(
+            s.Id,
+            s.Title,
+            s.Description,
+            s.Latitude,
+            s.Longitude,
+            s.BestTimeOfDay,
+            s.CameraSettings,
+            s.ImageUrl,
+            s.CreatedAt,
+            s.UserId,
+            s.User.Username,
+            s.Tags.OrderBy(t => t.Name).Select(t => t.Name).ToList());
+}

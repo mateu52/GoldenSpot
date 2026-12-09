@@ -1,6 +1,63 @@
 @GoldenSpot.Api_HostAddress = http://localhost:5109
+# Paste the "token" value from the register/login response here.
+@token = <paste-jwt-here>
 
-GET {{GoldenSpot.Api_HostAddress}}/weatherforecast/
+### Register
+POST {{GoldenSpot.Api_HostAddress}}/api/auth/register
+Content-Type: application/json
+
+{
+  "email": "anna@example.com",
+  "username": "anna",
+  "password": "Passw0rd!"
+}
+
+### Login
+POST {{GoldenSpot.Api_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "anna@example.com",
+  "password": "Passw0rd!"
+}
+
+### List spots (optional filters: tag, bestTimeOfDay)
+GET {{GoldenSpot.Api_HostAddress}}/api/spots?tag=mountains&bestTimeOfDay=Sunrise
 Accept: application/json
 
-###
+### Get one spot
+GET {{GoldenSpot.Api_HostAddress}}/api/spots/1
+Accept: application/json
+
+### Create spot (auth)
+POST {{GoldenSpot.Api_HostAddress}}/api/spots
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "title": "Morskie Oko",
+  "description": "Lake view with Mięguszowieckie peaks",
+  "latitude": 49.2013,
+  "longitude": 20.0712,
+  "bestTimeOfDay": "Sunrise",
+  "cameraSettings": "f/8, 1/125s, ISO 100",
+  "imageUrl": "https://example.com/morskie-oko.jpg",
+  "tags": ["mountains", "lake"]
+}
+
+### Update spot (auth, owner only; tags replace the existing list)
+PUT {{GoldenSpot.Api_HostAddress}}/api/spots/1
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "title": "Morskie Oko at sunset",
+  "latitude": 49.2013,
+  "longitude": 20.0712,
+  "bestTimeOfDay": "Sunset",
+  "tags": ["lake"]
+}
+
+### Delete spot (auth, owner only)
+DELETE {{GoldenSpot.Api_HostAddress}}/api/spots/1
+Authorization: Bearer {{token}}

@@ -1,0 +1,31 @@
+using System.ComponentModel.DataAnnotations;
+using GoldenSpot.Api.Entities;
+
+namespace GoldenSpot.Api.DTOs;
+
+/// <summary>Body for both POST and PUT. On PUT the tag list replaces the existing tags.</summary>
+public record PhotoSpotRequest(
+    [Required, MaxLength(200)] string Title,
+    [MaxLength(2000)] string? Description,
+    [Range(-90, 90)] double Latitude,
+    [Range(-180, 180)] double Longitude,
+    TimeOfDay BestTimeOfDay,
+    [MaxLength(500)] string? CameraSettings,
+    [MaxLength(2048), Url] string? ImageUrl,
+    List<string>? Tags);
+
+public record PhotoSpotResponse(
+    int Id,
+    string Title,
+    string? Description,
+    double Latitude,
+    double Longitude,
+    TimeOfDay BestTimeOfDay,
+    string? CameraSettings,
+    string? ImageUrl,
+    DateTime CreatedAt,
+    int AuthorId,
+    string AuthorUsername,
+    List<string> Tags);
+
+public record PhotoSpotQuery(string? Tag, TimeOfDay? BestTimeOfDay);
