@@ -57,6 +57,20 @@ Content-Type: application/json
   "tags": ["mountains", "lake"]
 }
 
+### Upload a spot photo (auth; multipart, .jpg/.jpeg/.png/.webp, max 10 MB)
+# Returns { "imageUrl": "/uploads/<guid>.jpg" } - pass it as imageUrl in POST/PUT /api/spots.
+# The photo is then served at {{GoldenSpot.Api_HostAddress}}/uploads/<guid>.jpg
+POST {{GoldenSpot.Api_HostAddress}}/api/spots/upload-image
+Authorization: Bearer {{token}}
+Content-Type: multipart/form-data; boundary=GoldenSpotBoundary
+
+--GoldenSpotBoundary
+Content-Disposition: form-data; name="file"; filename="photo.jpg"
+Content-Type: image/jpeg
+
+< ./photo.jpg
+--GoldenSpotBoundary--
+
 ### Update spot (auth, owner only; tags replace the existing list)
 PUT {{GoldenSpot.Api_HostAddress}}/api/spots/1
 Authorization: Bearer {{token}}

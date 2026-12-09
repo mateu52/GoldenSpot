@@ -1,9 +1,11 @@
 import axios, { AxiosError } from 'axios';
+import { Platform } from 'react-native';
 
 import { API_BASE_URL, API_TIMEOUT_MS } from '../config';
 import type {
   AuthResponse,
   ConditionsResponse,
+  ImageUploadResponse,
   IsoDate,
   LoginRequest,
   PhotoSpotQuery,
@@ -62,6 +64,32 @@ export const authApi = {
     http.post<AuthResponse>('/api/auth/register', body).then((r) => r.data),
 };
 
+/** A local photo (camera/gallery) to upload, as returned by expo-image-picker. */
+export interface LocalImage {
+  uri: string;
+  fileName: string;
+  mimeType: string;
+}
+
+/** Photos uploaded to our API come back as "/uploads/..."; make them absolute for <Image>. */
+export function resolveImageUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  return url.startsWith('/uploads/') ? `${API_BASE_URL}${url}` : url;
+}
+
+async function buildImageForm(image: LocalImage): Promise<FormData> {
+  const form = new FormData();
+  if (Platform.OS === 'web') {
+    // On web the picker gives a blob:/data: URI, and FormData needs a real Blob.
+    const blob = await (await fetch(image.uri)).blob();
+    form.append('file', blob, image.fileName);
+  } else {
+    // React Native's FormData streams the file straight from this { uri, name, type } descriptor.
+    form.append('file', { uri: image.uri, name: image.fileName, type: image.mimeType } as unknown as Blob);
+  }
+  return form;
+}
+
 export const spotsApi = {
   list: (query?: PhotoSpotQuery) =>
     http.get<PhotoSpotResponse[]>('/api/spots', { params: query }).then((r) => r.data),
@@ -70,6 +98,16 @@ export const spotsApi = {
     http.post<PhotoSpotResponse>('/api/spots', body).then((r) => r.data),
   update: (id: number, body: PhotoSpotRequest) =>
     http.put<PhotoSpotResponse>(`/api/spots/${id}`, body).then((r) => r.data),
+  /** Uploads a photo (multipart, field "file") and returns its relative URL for `imageUrl`. */
+  uploadImage: async (image: LocalImage) =>
+    http
+      .post<ImageUploadResponse>('/api/spots/upload-image', await buildImageForm(image), {
+        // Native: RN adds the multipart boundary itself. Web: let the browser set the whole header.
+        headers: Platform.OS === 'web' ? {} : { 'Content-Type': 'multipart/form-data' },
+        transformRequest: (data) => data,
+        timeout: 120_000, // large photos over Wi-Fi/mobile data
+      })
+      .then((r) => r.data),
   remove: (id: number) => http.delete(`/api/spots/${id}`).then(() => undefined),
   /** `date` is the local calendar date at the spot; omit for "today there". */
   conditions: (id: number, date?: IsoDate) =>

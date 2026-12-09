@@ -9,8 +9,15 @@ namespace GoldenSpot.Api.Controllers;
 [ApiController]
 [Route("api/spots")]
 [Produces("application/json")]
-public class PhotoSpotsController(IPhotoSpotService spotService, ISunAndWeatherService conditions) : ControllerBase
+public class PhotoSpotsController(
+    IPhotoSpotService spotService,
+    ISunAndWeatherService conditions,
+    IImageStorageService imageStorage) : ControllerBase
 {
+    // Headroom over the 10 MB file limit for multipart boundaries/headers, so a slightly too large
+    // file still reaches the service and gets a clear 400 instead of a bare 413.
+    private const long UploadRequestLimit = ImageStorageService.MaxFileBytes + 1024 * 1024;
+
     /// <summary>Lists all spots, optionally filtered by tag and/or best time of day.</summary>
     [HttpGet]
     [ProducesResponseType<List<PhotoSpotResponse>>(StatusCodes.Status200OK)]
@@ -48,6 +55,37 @@ public class PhotoSpotsController(IPhotoSpotService spotService, ISunAndWeatherS
     {
         var spot = await spotService.CreateAsync(request, User.GetUserId(), ct);
         return CreatedAtAction(nameof(GetById), new { id = spot.Id }, spot);
+    }
+
+    /// <summary>
+    /// Uploads a spot photo (.jpg/.jpeg/.png/.webp, max 10 MB) and returns its relative URL
+    /// (e.g. <c>/uploads/{guid}.jpg</c>) to send as <c>imageUrl</c> in POST/PUT /api/spots.
+    /// </summary>
+    [Authorize]
+    [HttpPost("upload-image")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(UploadRequestLimit)]
+    [RequestFormLimits(MultipartBodyLengthLimit = UploadRequestLimit)]
+    [ProducesResponseType<ImageUploadResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<ImageUploadResponse>> UploadImage(IFormFile file, CancellationToken ct)
+    {
+        var result = await imageStorage.SaveAsync(file, ct);
+        var message = result.Error switch
+        {
+            ImageUploadError.None => null,
+            ImageUploadError.Empty => "Plik jest pusty.",
+            ImageUploadError.TooLarge => "Zdjęcie jest za duże (maksymalnie 10 MB).",
+            _ => "Nieobsługiwany format pliku. Dozwolone: JPG, PNG, WEBP.",
+        };
+        if (message is not null)
+        {
+            ModelState.AddModelError(nameof(file), message);
+            return ValidationProblem(ModelState);
+        }
+
+        return Ok(new ImageUploadResponse(result.ImageUrl!));
     }
 
     [Authorize]

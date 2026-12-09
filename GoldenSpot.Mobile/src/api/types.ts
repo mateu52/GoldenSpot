@@ -43,6 +43,11 @@ export interface AuthResponse {
 }
 
 // ---- DTOs/PhotoSpotDtos.cs ----
+/** Response of POST /api/spots/upload-image; `imageUrl` is relative ("/uploads/{guid}.jpg"). */
+export interface ImageUploadResponse {
+  imageUrl: string;
+}
+
 export interface PhotoSpotRequest {
   title: string;
   description?: string | null;

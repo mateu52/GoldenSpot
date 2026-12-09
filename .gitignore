@@ -40,6 +40,10 @@ bld/
 # Uncomment if you have tasks that create the project's static files in wwwroot
 #wwwroot/
 
+# Photos uploaded through POST /api/spots/upload-image (the folder itself is kept via .gitkeep)
+GoldenSpot.Api/wwwroot/uploads/*
+!GoldenSpot.Api/wwwroot/uploads/.gitkeep
+
 # Visual Studio 2017 auto generated files
 Generated\ Files/
 

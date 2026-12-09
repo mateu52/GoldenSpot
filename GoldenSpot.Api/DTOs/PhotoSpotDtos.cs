@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using GoldenSpot.Api.Entities;
+using GoldenSpot.Api.Validation;
 
 namespace GoldenSpot.Api.DTOs;
 
@@ -11,7 +12,7 @@ public record PhotoSpotRequest(
     [Range(-180, 180)] double Longitude,
     TimeOfDay BestTimeOfDay,
     [MaxLength(500)] string? CameraSettings,
-    [MaxLength(2048), Url] string? ImageUrl,
+    [MaxLength(2048), ImageUrl] string? ImageUrl,
     List<string>? Tags);
 
 public record PhotoSpotResponse(
@@ -29,3 +30,6 @@ public record PhotoSpotResponse(
     List<string> Tags);
 
 public record PhotoSpotQuery(string? Tag, TimeOfDay? BestTimeOfDay);
+
+/// <summary>Result of <c>POST /api/spots/upload-image</c>: relative URL to pass as <c>ImageUrl</c> when creating a spot.</summary>
+public record ImageUploadResponse(string ImageUrl);

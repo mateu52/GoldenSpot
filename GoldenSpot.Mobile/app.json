@@ -28,6 +28,14 @@
         {
           "locationWhenInUsePermission": "GoldenSpot używa Twojej lokalizacji, aby pokazać odległość do miejsc fotograficznych i uzupełnić współrzędne nowego spotu."
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "GoldenSpot potrzebuje dostępu do zdjęć, aby dodać fotografię do spotu.",
+          "cameraPermission": "GoldenSpot używa aparatu, aby zrobić zdjęcie dodawanego spotu.",
+          "microphonePermission": false
+        }
       ]
     ]
   }

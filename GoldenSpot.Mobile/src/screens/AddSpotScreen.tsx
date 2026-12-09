@@ -1,10 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import axios from 'axios';
+import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -14,7 +16,7 @@ import {
   View,
 } from 'react-native';
 
-import { getErrorMessage, spotsApi } from '../api/client';
+import { getErrorMessage, spotsApi, type LocalImage } from '../api/client';
 import type { PhotoSpotRequest, TimeOfDay } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { Button, CenteredMessage, ErrorBox, Section, TagChip, TextField, type IconName } from '../components/ui';
@@ -36,8 +38,52 @@ const TIME_OPTIONS: { value: TimeOfDay; icon: IconName }[] = [
 const MAX_TITLE = 200;
 const MAX_DESCRIPTION = 2000;
 const MAX_CAMERA = 500;
-const MAX_URL = 2048;
 const MAX_TAG = 50;
+
+// Mirrors ImageStorageService on the API (10 MB, JPG/PNG/WEBP).
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const IMAGE_EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+const EXTENSION_MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+
+const PICKER_OPTIONS: ImagePicker.ImagePickerOptions = {
+  mediaTypes: ['images'],
+  quality: 0.8, // keeps phone photos well under the 10 MB limit
+  exif: false,
+  // iOS: hand HEIC photos over as JPEG, which the API accepts.
+  preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+};
+
+/** A photo picked on the phone; `uploadedUrl` is set once the API has it, so a retry doesn't re-upload. */
+interface PickedPhoto extends LocalImage {
+  width: number;
+  height: number;
+  uploadedUrl?: string;
+}
+
+/** Validates a picker asset against the API rules and names it with an extension matching its content. */
+function toPickedPhoto(asset: ImagePicker.ImagePickerAsset): { photo?: PickedPhoto; error?: string } {
+  const uriExtension = (asset.fileName ?? asset.uri).split(/[?#]/)[0].split('.').pop()?.toLowerCase() ?? '';
+  const mimeType = asset.mimeType?.toLowerCase() ?? EXTENSION_MIME[uriExtension];
+  const extension = mimeType ? IMAGE_EXTENSIONS[mimeType] : undefined;
+  if (!mimeType || !extension) return { error: 'Nieobsługiwany format zdjęcia. Wybierz plik JPG, PNG lub WEBP.' };
+  if (asset.fileSize && asset.fileSize > MAX_IMAGE_BYTES) {
+    return { error: 'Zdjęcie jest za duże (maksymalnie 10 MB).' };
+  }
+  return {
+    photo: {
+      uri: asset.uri,
+      fileName: `photo.${extension}`,
+      mimeType: EXTENSION_MIME[extension],
+      width: asset.width,
+      height: asset.height,
+    },
+  };
+}
 
 // iOS needs the punctuation pad for '-' and '.'; Android's numeric pad already has them.
 const COORD_KEYBOARD = Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'numeric';
@@ -46,7 +92,6 @@ interface FormState {
   title: string;
   description: string;
   cameraSettings: string;
-  imageUrl: string;
   bestTimeOfDay: TimeOfDay | null;
   tags: string;
   latitude: string;
@@ -57,7 +102,6 @@ const EMPTY_FORM: FormState = {
   title: '',
   description: '',
   cameraSettings: '',
-  imageUrl: '',
   bestTimeOfDay: null,
   tags: '',
   latitude: '',
@@ -85,14 +129,10 @@ function parseCoordinate(raw: string): number {
 function validate(form: FormState): { errors: FieldErrors; request?: PhotoSpotRequest } {
   const errors: FieldErrors = {};
   const title = form.title.trim();
-  const imageUrl = form.imageUrl.trim();
   const latitude = parseCoordinate(form.latitude);
   const longitude = parseCoordinate(form.longitude);
 
   if (!title) errors.title = 'Podaj tytuł.';
-  if (imageUrl && !/^https?:\/\/\S+\.\S+$/i.test(imageUrl)) {
-    errors.imageUrl = 'Link musi zaczynać się od http:// lub https://';
-  }
   if (!form.bestTimeOfDay) errors.bestTimeOfDay = 'Wybierz najlepszą porę dnia.';
   if (!form.latitude.trim()) errors.latitude = 'Podaj szerokość.';
   else if (Number.isNaN(latitude) || latitude < -90 || latitude > 90) errors.latitude = 'Zakres −90 … 90.';
@@ -109,7 +149,7 @@ function validate(form: FormState): { errors: FieldErrors; request?: PhotoSpotRe
       title,
       description: description || null,
       cameraSettings: cameraSettings || null,
-      imageUrl: imageUrl || null,
+      imageUrl: null, // set in submit() after the photo upload
       bestTimeOfDay: form.bestTimeOfDay!,
       latitude,
       longitude,
@@ -157,6 +197,8 @@ function AddSpotForm({ navigation }: Pick<RootTabScreenProps<'AddSpotTab'>, 'nav
   const [submitting, setSubmitting] = useState(false);
   const [locating, setLocating] = useState(false);
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
+  const [photo, setPhoto] = useState<PickedPhoto | null>(null);
+  const [submitStage, setSubmitStage] = useState<'upload' | 'save' | null>(null);
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -191,6 +233,31 @@ function AddSpotForm({ navigation }: Pick<RootTabScreenProps<'AddSpotTab'>, 'nav
     }
   };
 
+  const pickPhoto = async (source: 'camera' | 'library') => {
+    setError(null);
+    try {
+      let result: ImagePicker.ImagePickerResult;
+      if (source === 'camera') {
+        const { granted } = await ImagePicker.requestCameraPermissionsAsync();
+        if (!granted) {
+          setError('Brak zgody na aparat. Włącz ją w ustawieniach telefonu albo wybierz zdjęcie z galerii.');
+          return;
+        }
+        result = await ImagePicker.launchCameraAsync(PICKER_OPTIONS);
+      } else {
+        // The system photo picker needs no runtime permission.
+        result = await ImagePicker.launchImageLibraryAsync(PICKER_OPTIONS);
+      }
+      if (result.canceled || !result.assets[0]) return;
+
+      const picked = toPickedPhoto(result.assets[0]);
+      if (picked.error) setError(picked.error);
+      else setPhoto(picked.photo!);
+    } catch {
+      setError(source === 'camera' ? 'Nie udało się uruchomić aparatu.' : 'Nie udało się otworzyć galerii.');
+    }
+  };
+
   const submit = async () => {
     setError(null);
     const { errors, request } = validate(form);
@@ -201,11 +268,27 @@ function AddSpotForm({ navigation }: Pick<RootTabScreenProps<'AddSpotTab'>, 'nav
     }
 
     setSubmitting(true);
+    let uploading = false;
     try {
+      if (photo) {
+        let imageUrl = photo.uploadedUrl;
+        if (!imageUrl) {
+          setSubmitStage('upload');
+          uploading = true;
+          imageUrl = (await spotsApi.uploadImage(photo)).imageUrl;
+          uploading = false;
+          // Remember it, so if creating the spot fails the retry doesn't upload the photo again.
+          const uploadedUrl = imageUrl;
+          setPhoto((prev) => (prev && prev.uri === photo.uri ? { ...prev, uploadedUrl } : prev));
+        }
+        request.imageUrl = imageUrl;
+      }
+      setSubmitStage('save');
       await spotsApi.create(request);
       setForm(EMPTY_FORM);
       setFieldErrors({});
       setGpsAccuracy(null);
+      setPhoto(null);
       // Back to the root of the Spots stack and force a reload so the new spot shows up at once.
       navigation.navigate('SpotsTab', { screen: 'SpotsList', params: { refreshAt: Date.now() }, pop: true });
     } catch (e) {
@@ -214,9 +297,11 @@ function AddSpotForm({ navigation }: Pick<RootTabScreenProps<'AddSpotTab'>, 'nav
         await logout();
         return;
       }
-      setError(getErrorMessage(e));
+      const message = getErrorMessage(e);
+      setError(uploading ? `Nie udało się wysłać zdjęcia: ${message}` : message);
     } finally {
       setSubmitting(false);
+      setSubmitStage(null);
     }
   };
 
@@ -250,17 +335,50 @@ function AddSpotForm({ navigation }: Pick<RootTabScreenProps<'AddSpotTab'>, 'nav
             autoCapitalize="none"
             maxLength={MAX_CAMERA}
           />
-          <TextField
-            label="Link do zdjęcia (opcjonalnie)"
-            value={form.imageUrl}
-            onChangeText={(v) => set('imageUrl', v)}
-            placeholder="https://…"
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            maxLength={MAX_URL}
-            error={fieldErrors.imageUrl}
-          />
+        </Section>
+
+        <Section title="Zdjęcie" icon="image-outline">
+          {photo ? (
+            <View style={styles.photoWrap}>
+              <Image
+                source={{ uri: photo.uri }}
+                style={[styles.photo, { aspectRatio: photo.width && photo.height ? photo.width / photo.height : 4 / 3 }]}
+                resizeMode="cover"
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Usuń zdjęcie"
+                onPress={() => setPhoto(null)}
+                disabled={submitting}
+                hitSlop={8}
+                style={({ pressed }) => [styles.photoRemove, pressed && { opacity: 0.8 }]}
+              >
+                <Ionicons name="close" size={20} color={colors.text} />
+              </Pressable>
+            </View>
+          ) : (
+            <Text style={styles.hint}>Opcjonalnie. JPG, PNG lub WEBP, maksymalnie 10 MB.</Text>
+          )}
+          <View style={styles.photoButtons}>
+            <View style={styles.photoButton}>
+              <Button
+                title={photo ? 'Nowe zdjęcie' : 'Zrób zdjęcie'}
+                icon="camera"
+                variant="outline"
+                onPress={() => pickPhoto('camera')}
+                disabled={submitting}
+              />
+            </View>
+            <View style={styles.photoButton}>
+              <Button
+                title={photo ? 'Zmień z galerii' : 'Wybierz z galerii'}
+                icon="images-outline"
+                variant="outline"
+                onPress={() => pickPhoto('library')}
+                disabled={submitting}
+              />
+            </View>
+          </View>
         </Section>
 
         <Section title="Najlepsza pora dnia *" icon="sunny-outline">
@@ -345,7 +463,13 @@ function AddSpotForm({ navigation }: Pick<RootTabScreenProps<'AddSpotTab'>, 'nav
 
         {error && <ErrorBox message={error} />}
 
-        <Button title="Dodaj spot" icon="add-circle-outline" onPress={submit} loading={submitting} disabled={locating} />
+        <Button
+          title={submitStage === 'upload' ? 'Wysyłanie zdjęcia…' : submitStage === 'save' ? 'Zapisywanie…' : 'Dodaj spot'}
+          icon="add-circle-outline"
+          onPress={submit}
+          loading={submitting}
+          disabled={locating}
+        />
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -377,4 +501,19 @@ const styles = StyleSheet.create({
   hint: { color: colors.textFaint, fontSize: 12, marginTop: -spacing.xs },
   coordsRow: { flexDirection: 'row', gap: spacing.md },
   coord: { flex: 1 },
+  photoWrap: { position: 'relative', borderRadius: radius.md, overflow: 'hidden' },
+  photo: { width: '100%', maxHeight: 360, backgroundColor: colors.surfaceRaised },
+  photoRemove: {
+    position: 'absolute',
+    top: spacing.sm,
+    right: spacing.sm,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+  },
+  photoButtons: { flexDirection: 'row', gap: spacing.md },
+  photoButton: { flex: 1 },
 });

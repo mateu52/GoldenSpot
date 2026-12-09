@@ -6,11 +6,20 @@ using GoldenSpot.Api.Options;
 using GoldenSpot.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Static files: uploaded spot photos live in wwwroot/uploads and are served as /uploads/{name}.
+// If wwwroot doesn't exist when the host starts, ASP.NET Core leaves WebRootPath unset and serves
+// nothing, so create the folder up front and point the web root at it.
+var webRootPath = builder.Environment.WebRootPath ?? Path.Combine(builder.Environment.ContentRootPath, "wwwroot");
+Directory.CreateDirectory(Path.Combine(webRootPath, ImageStorageService.UploadsFolder));
+builder.Environment.WebRootPath = webRootPath;
+builder.Environment.WebRootFileProvider = new PhysicalFileProvider(webRootPath);
 
 // Database
 builder.Services.AddDbContext<AppDbContext>(options =>
@@ -51,6 +60,7 @@ builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IPhotoSpotService, PhotoSpotService>();
 builder.Services.AddScoped<ISunAndWeatherService, SunAndWeatherService>();
+builder.Services.AddScoped<IImageStorageService, ImageStorageService>();
 builder.Services.AddSingleton(TimeProvider.System);
 
 // Weather (Open-Meteo) with in-memory caching
@@ -108,6 +118,8 @@ else
     // https://localhost would be unreachable from the emulator or phone.
     app.UseHttpsRedirection();
 }
+
+app.UseStaticFiles();   // /uploads/... (public, no auth)
 
 app.UseAuthentication();
 app.UseAuthorization();

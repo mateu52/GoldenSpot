@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { getErrorMessage, spotsApi } from '../api/client';
+import { getErrorMessage, resolveImageUrl, spotsApi } from '../api/client';
 import type { ConditionsResponse, GoldenHourWeatherResponse, PhotoSpotResponse, TimeWindow } from '../api/types';
 import { Button, Section, TagChip } from '../components/ui';
 import type { SpotsStackScreenProps } from '../navigation/types';
@@ -85,13 +85,15 @@ export default function SpotDetailsScreen({ route, navigation }: SpotsStackScree
     );
   }
 
+  const imageUri = resolveImageUrl(spot.imageUrl);
+
   return (
     <ScrollView
       contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.gold} colors={[colors.gold]} />}
     >
-      {spot.imageUrl ? (
-        <Image source={{ uri: spot.imageUrl }} style={styles.hero} />
+      {imageUri ? (
+        <Image source={{ uri: imageUri }} style={styles.hero} />
       ) : (
         <View style={[styles.hero, styles.heroPlaceholder]}>
           <Ionicons name="image-outline" size={44} color={colors.textFaint} />
