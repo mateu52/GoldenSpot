@@ -10,7 +10,7 @@ import type { SpotsStackScreenProps } from '../navigation/types';
 import { colors, radius, spacing } from '../theme';
 import { distanceKm, formatDistance, timeOfDayLabels } from '../utils/format';
 
-export default function SpotsListScreen({ navigation }: SpotsStackScreenProps<'SpotsList'>) {
+export default function SpotsListScreen({ navigation, route }: SpotsStackScreenProps<'SpotsList'>) {
   const [spots, setSpots] = useState<PhotoSpotResponse[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -25,9 +25,11 @@ export default function SpotsListScreen({ navigation }: SpotsStackScreenProps<'S
     }
   }, []);
 
+  // Initial load, and a reload whenever another screen bumps `refreshAt` (e.g. after adding a spot).
+  const refreshAt = route.params?.refreshAt;
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, refreshAt]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -69,7 +71,7 @@ export default function SpotsListScreen({ navigation }: SpotsStackScreenProps<'S
         <CenteredMessage
           icon="camera-outline"
           title="Brak spotów"
-          message="Nikt jeszcze nie dodał miejsca. Dodaj pierwszy spot przez API (POST /api/spots)."
+          message="Nikt jeszcze nie dodał miejsca. Dodaj pierwszy spot w zakładce „Dodaj spot”."
         />
       }
       renderItem={({ item }) => (

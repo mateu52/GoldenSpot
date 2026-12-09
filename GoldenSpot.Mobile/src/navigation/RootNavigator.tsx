@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
+import AddSpotScreen from '../screens/AddSpotScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import SpotDetailsScreen from '../screens/SpotDetailsScreen';
 import SpotsListScreen from '../screens/SpotsListScreen';
@@ -51,6 +52,14 @@ export default function RootNavigator() {
           title: 'Spoty',
           headerShown: false,
           tabBarIcon: ({ color, size }) => <Ionicons name="aperture-outline" color={color} size={size} />,
+        }}
+      />
+      <Tab.Screen
+        name="AddSpotTab"
+        component={AddSpotScreen}
+        options={{
+          title: 'Dodaj spot',
+          tabBarIcon: ({ color, size }) => <Ionicons name="add-circle" color={color} size={size + 6} />,
         }}
       />
       <Tab.Screen

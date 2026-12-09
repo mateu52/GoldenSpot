@@ -8,14 +8,12 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
-  type TextInputProps,
 } from 'react-native';
 
 import { getErrorMessage } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { Button, Section } from '../components/ui';
+import { Button, ErrorBox, Section, TextField as Field } from '../components/ui';
 import { API_BASE_URL } from '../config';
 import { colors, radius, spacing } from '../theme';
 
@@ -145,12 +143,7 @@ function AuthForm() {
             onSubmitEditing={canSubmit ? submit : undefined}
           />
 
-          {error && (
-            <View style={styles.errorBox}>
-              <Ionicons name="alert-circle-outline" size={16} color={colors.danger} />
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
-          )}
+          {error && <ErrorBox message={error} />}
 
           <Button
             title={isRegister ? 'Załóż konto' : 'Zaloguj się'}
@@ -165,24 +158,6 @@ function AuthForm() {
   );
 }
 
-function Field({ label, hint, ...props }: TextInputProps & { label: string; hint?: string }) {
-  const [focused, setFocused] = useState(false);
-  return (
-    <View style={{ gap: 6 }}>
-      <Text style={styles.label}>{label}</Text>
-      <TextInput
-        {...props}
-        placeholderTextColor={colors.textFaint}
-        selectionColor={colors.gold}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        style={[styles.input, focused && { borderColor: colors.gold }]}
-      />
-      {hint && <Text style={styles.hint}>{hint}</Text>}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
   content: { padding: spacing.xl, gap: spacing.lg, flexGrow: 1, justifyContent: 'center' },
@@ -194,27 +169,6 @@ const styles = StyleSheet.create({
   segmentText: { color: colors.textMuted, fontWeight: '600' },
   segmentTextActive: { color: colors.gold },
   form: { gap: spacing.lg },
-  label: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
-  input: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    color: colors.text,
-    fontSize: 16,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-  },
-  hint: { color: colors.textFaint, fontSize: 12 },
-  errorBox: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    alignItems: 'flex-start',
-    backgroundColor: 'rgba(229, 103, 92, 0.1)',
-    borderRadius: radius.sm,
-    padding: spacing.md,
-  },
-  errorText: { color: colors.danger, fontSize: 14, flex: 1, lineHeight: 20 },
   avatar: {
     width: 88,
     height: 88,

@@ -1,10 +1,20 @@
 import { Ionicons } from '@expo/vector-icons';
-import type { ComponentProps, ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useState, type ComponentProps, type ReactNode } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type StyleProp,
+  type TextInputProps,
+  type ViewStyle,
+} from 'react-native';
 
 import { colors, radius, spacing } from '../theme';
 
-type IconName = ComponentProps<typeof Ionicons>['name'];
+export type IconName = ComponentProps<typeof Ionicons>['name'];
 
 export function TagChip({ label }: { label: string }) {
   return (
@@ -91,7 +101,80 @@ export function CenteredMessage({
   );
 }
 
+/** Labelled dark text input with a gold focus ring. `error` replaces the hint and turns the border red. */
+export function TextField({
+  label,
+  hint,
+  error,
+  multiline,
+  style,
+  ...props
+}: TextInputProps & { label: string; hint?: string; error?: string | null }) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={styles.field}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <TextInput
+        {...props}
+        multiline={multiline}
+        placeholderTextColor={colors.textFaint}
+        selectionColor={colors.gold}
+        onFocus={(e) => {
+          setFocused(true);
+          props.onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setFocused(false);
+          props.onBlur?.(e);
+        }}
+        style={[
+          styles.input,
+          multiline && styles.inputMultiline,
+          focused && { borderColor: colors.gold },
+          !!error && { borderColor: colors.danger },
+          style,
+        ]}
+      />
+      {error ? <Text style={styles.fieldError}>{error}</Text> : hint ? <Text style={styles.fieldHint}>{hint}</Text> : null}
+    </View>
+  );
+}
+
+/** Red inline error box used under forms. */
+export function ErrorBox({ message }: { message: string }) {
+  return (
+    <View style={styles.errorBox}>
+      <Ionicons name="alert-circle-outline" size={16} color={colors.danger} />
+      <Text style={styles.errorText}>{message}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  field: { gap: 6 },
+  fieldLabel: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
+  input: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    color: colors.text,
+    fontSize: 16,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+  },
+  inputMultiline: { minHeight: 96, textAlignVertical: 'top' },
+  fieldHint: { color: colors.textFaint, fontSize: 12 },
+  fieldError: { color: colors.danger, fontSize: 12 },
+  errorBox: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    alignItems: 'flex-start',
+    backgroundColor: 'rgba(229, 103, 92, 0.1)',
+    borderRadius: radius.sm,
+    padding: spacing.md,
+  },
+  errorText: { color: colors.danger, fontSize: 14, flex: 1, lineHeight: 20 },
   tag: {
     backgroundColor: colors.surfaceRaised,
     borderRadius: radius.pill,

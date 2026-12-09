@@ -69,7 +69,8 @@ npx expo install <package>  # always use this instead of npm install, so version
 ## Mobile architecture (`GoldenSpot.Mobile/src`)
 
 - `App.tsx`: `SafeAreaProvider` → `AuthProvider` → `NavigationContainer` (dark theme from `theme.ts`) → `RootNavigator`.
-- `navigation/`: bottom tabs `SpotsTab` (a native stack with `SpotsList` → `SpotDetails { spotId, spot? }`) and `ProfileTab`. Param lists live in `navigation/types.ts`. The app uses React Navigation, not Expo Router, even though AGENTS.md describes Expo Router as the Expo default.
+- `navigation/`: bottom tabs `SpotsTab` (a native stack with `SpotsList { refreshAt? }` → `SpotDetails { spotId, spot? }`), `AddSpotTab` and `ProfileTab`. Bumping `SpotsList`'s `refreshAt` param reloads the list. `AddSpotScreen` does this after a successful POST, using `navigate('SpotsTab', { screen: 'SpotsList', params, pop: true })`.
+- Shared form pieces `TextField` (label, hint, error) and `ErrorBox` live in `components/ui.tsx`. Param lists live in `navigation/types.ts`. The app uses React Navigation, not Expo Router, even though AGENTS.md describes Expo Router as the Expo default.
 - `api/types.ts` mirrors the C# DTOs (camelCase, enums as string unions, `DateTimeOffset` as ISO strings). Keep it in sync when DTOs change. `api/client.ts` holds the axios instance, typed `authApi` / `spotsApi` / `conditionsApi`, and `getErrorMessage`, which turns `ProblemDetails`/`ValidationProblemDetails` or network errors into a Polish message.
 - Auth: `auth/AuthContext.tsx` stores the `AuthResponse` in AsyncStorage (`goldenspot.auth`), drops expired sessions on startup, and pushes the token into the axios interceptor through `setAuthToken`. Use `useAuth()`.
 - Times from `/conditions` are shown as wall-clock time at the spot. `utils/format.ts` `formatClock` reads `HH:mm` straight from the ISO string and does not convert to the phone's time zone. The "Jutro" toggle uses the `date` from the first (today) response plus 1 day.

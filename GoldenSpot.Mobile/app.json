@@ -26,7 +26,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "GoldenSpot używa Twojej lokalizacji, aby pokazać odległość do miejsc fotograficznych."
+          "locationWhenInUsePermission": "GoldenSpot używa Twojej lokalizacji, aby pokazać odległość do miejsc fotograficznych i uzupełnić współrzędne nowego spotu."
         }
       ]
     ]
