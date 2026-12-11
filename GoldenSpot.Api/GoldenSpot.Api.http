@@ -71,6 +71,19 @@ Content-Type: image/jpeg
 < ./photo.jpg
 --GoldenSpotBoundary--
 
+### Replace the photo of an existing spot (auth; author or admin from Admin:Emails; multipart)
+# Returns the updated spot. A previously uploaded photo (/uploads/...) is deleted.
+PUT {{GoldenSpot.Api_HostAddress}}/api/spots/1/image
+Authorization: Bearer {{token}}
+Content-Type: multipart/form-data; boundary=GoldenSpotBoundary
+
+--GoldenSpotBoundary
+Content-Disposition: form-data; name="file"; filename="photo.jpg"
+Content-Type: image/jpeg
+
+< ./photo.jpg
+--GoldenSpotBoundary--
+
 ### Update spot (auth, owner only; tags replace the existing list)
 PUT {{GoldenSpot.Api_HostAddress}}/api/spots/1
 Authorization: Bearer {{token}}

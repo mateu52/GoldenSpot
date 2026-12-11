@@ -40,6 +40,8 @@ export interface AuthResponse {
   userId: number;
   username: string;
   email: string;
+  /** Admins (Admin:Emails on the API) may change any spot's photo. Missing in sessions stored before it existed. */
+  isAdmin?: boolean;
 }
 
 // ---- DTOs/PhotoSpotDtos.cs ----

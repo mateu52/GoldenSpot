@@ -72,20 +72,47 @@ public class PhotoSpotsController(
     public async Task<ActionResult<ImageUploadResponse>> UploadImage(IFormFile file, CancellationToken ct)
     {
         var result = await imageStorage.SaveAsync(file, ct);
-        var message = result.Error switch
+        if (result.Error != ImageUploadError.None)
+            return ImageValidationProblem(result.Error, nameof(file));
+
+        return Ok(new ImageUploadResponse(result.ImageUrl!));
+    }
+
+    /// <summary>
+    /// Replaces the photo of an existing spot (.jpg/.jpeg/.png/.webp, max 10 MB). Allowed for the
+    /// spot's author and for admins (<c>Admin:Emails</c>). A previously uploaded photo is deleted.
+    /// </summary>
+    [Authorize]
+    [HttpPut("{id:int}/image")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(UploadRequestLimit)]
+    [RequestFormLimits(MultipartBodyLengthLimit = UploadRequestLimit)]
+    [ProducesResponseType<PhotoSpotResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<PhotoSpotResponse>> ReplaceImage(int id, IFormFile file, CancellationToken ct)
+    {
+        var result = await spotService.ReplaceImageAsync(id, file, User.GetUserId(), User.IsAdmin(), ct);
+        return result switch
         {
-            ImageUploadError.None => null,
+            { Status: SpotOperationStatus.NotFound } => NotFound(),
+            { Status: SpotOperationStatus.Forbidden } => Forbid(),
+            { ImageError: not ImageUploadError.None } => ImageValidationProblem(result.ImageError, nameof(file)),
+            _ => Ok(result.Spot),
+        };
+    }
+
+    private ActionResult ImageValidationProblem(ImageUploadError error, string field)
+    {
+        ModelState.AddModelError(field, error switch
+        {
             ImageUploadError.Empty => "Plik jest pusty.",
             ImageUploadError.TooLarge => "Zdjęcie jest za duże (maksymalnie 10 MB).",
             _ => "Nieobsługiwany format pliku. Dozwolone: JPG, PNG, WEBP.",
-        };
-        if (message is not null)
-        {
-            ModelState.AddModelError(nameof(file), message);
-            return ValidationProblem(ModelState);
-        }
-
-        return Ok(new ImageUploadResponse(result.ImageUrl!));
+        });
+        return ValidationProblem(ModelState);
     }
 
     [Authorize]

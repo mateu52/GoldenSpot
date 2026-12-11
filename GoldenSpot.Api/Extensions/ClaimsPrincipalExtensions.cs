@@ -1,5 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using GoldenSpot.Api.Options;
 
 namespace GoldenSpot.Api.Extensions;
 
@@ -16,4 +17,7 @@ public static class ClaimsPrincipalExtensions
             ? id
             : throw new InvalidOperationException("Authenticated user has no valid 'sub' claim.");
     }
+
+    /// <summary>True when the token carries the admin role (granted from the <c>Admin:Emails</c> setting).</summary>
+    public static bool IsAdmin(this ClaimsPrincipal user) => user.IsInRole(AdminOptions.Role);
 }

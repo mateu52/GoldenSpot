@@ -1,13 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
+import { CommonActions } from '@react-navigation/native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { getErrorMessage, imageSource, spotsApi } from '../api/client';
 import type { ConditionsResponse, GoldenHourWeatherResponse, PhotoSpotResponse, TimeWindow } from '../api/types';
-import { Button, Section, TagChip } from '../components/ui';
+import { useAuth } from '../auth/AuthContext';
+import { Button, ErrorBox, Section, TagChip } from '../components/ui';
 import type { SpotsStackScreenProps } from '../navigation/types';
 import { colors, radius, ratingColors, ratingLabels, spacing } from '../theme';
 import { addDays, formatClock, formatDate, formatTimeSpan, formatWindow, timeOfDayLabels } from '../utils/format';
+import { pickPhoto, type PhotoSource } from '../utils/photoPicker';
 
 type Day = 'today' | 'tomorrow';
 
@@ -25,6 +28,10 @@ export default function SpotDetailsScreen({ route, navigation }: SpotsStackScree
   const [refreshing, setRefreshing] = useState(false);
   /** Ignores responses from superseded requests (e.g. quick Dziś/Jutro toggling). */
   const conditionsRequest = useRef(0);
+
+  const { session } = useAuth();
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
 
   const loadSpot = useCallback(async () => {
     try {
@@ -64,6 +71,27 @@ export default function SpotDetailsScreen({ route, navigation }: SpotsStackScree
     loadConditions();
   }, [spotId, day]);
 
+  const changePhoto = async (source: PhotoSource) => {
+    setPhotoError(null);
+    const picked = await pickPhoto(source);
+    if (picked.error) setPhotoError(picked.error);
+    if (!picked.photo) return;
+
+    setPhotoUploading(true);
+    try {
+      setSpot(await spotsApi.replaceImage(spotId, picked.photo));
+      // Make the list (the screen below this one) reload so it shows the new photo too.
+      const listRoute = navigation.getState().routes.find((r) => r.name === 'SpotsList');
+      if (listRoute) {
+        navigation.dispatch({ ...CommonActions.setParams({ refreshAt: Date.now() }), source: listRoute.key });
+      }
+    } catch (e) {
+      setPhotoError(getErrorMessage(e));
+    } finally {
+      setPhotoUploading(false);
+    }
+  };
+
   const onRefresh = async () => {
     setRefreshing(true);
     await Promise.all([loadSpot(), loadConditions()]);
@@ -86,17 +114,51 @@ export default function SpotDetailsScreen({ route, navigation }: SpotsStackScree
   }
 
   const image = imageSource(spot.imageUrl);
+  const canChangePhoto = !!session && (session.userId === spot.authorId || session.isAdmin === true);
 
   return (
     <ScrollView
       contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.gold} colors={[colors.gold]} />}
     >
-      {image ? (
-        <Image source={image} style={styles.hero} />
-      ) : (
-        <View style={[styles.hero, styles.heroPlaceholder]}>
-          <Ionicons name="image-outline" size={44} color={colors.textFaint} />
+      <View>
+        {image ? (
+          <Image source={image} style={styles.hero} />
+        ) : (
+          <View style={[styles.hero, styles.heroPlaceholder]}>
+            <Ionicons name="image-outline" size={44} color={colors.textFaint} />
+          </View>
+        )}
+        {photoUploading && (
+          <View style={[styles.hero, styles.heroOverlay]}>
+            <ActivityIndicator color={colors.gold} size="large" />
+            <Text style={styles.body}>Wysyłanie zdjęcia…</Text>
+          </View>
+        )}
+      </View>
+
+      {canChangePhoto && (
+        <View style={styles.photoActions}>
+          {photoError && <ErrorBox message={photoError} />}
+          <View style={styles.photoButtons}>
+            <Button
+              title={image ? 'Nowe zdjęcie' : 'Zrób zdjęcie'}
+              icon="camera"
+              variant="outline"
+              onPress={() => changePhoto('camera')}
+              disabled={photoUploading}
+              style={styles.photoButton}
+            />
+            <Button
+              title={image ? 'Zmień z galerii' : 'Dodaj z galerii'}
+              icon="images-outline"
+              variant="outline"
+              onPress={() => changePhoto('library')}
+              disabled={photoUploading}
+              style={styles.photoButton}
+            />
+          </View>
+          {session.userId !== spot.authorId && <Text style={styles.faint}>Zmieniasz zdjęcie jako administrator.</Text>}
         </View>
       )}
 
@@ -303,6 +365,18 @@ const styles = StyleSheet.create({
   content: { padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.xxl },
   hero: { width: '100%', aspectRatio: 4 / 3, borderRadius: radius.lg, backgroundColor: colors.surfaceRaised },
   heroPlaceholder: { alignItems: 'center', justifyContent: 'center' },
+  heroOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+  },
+  photoActions: { gap: spacing.sm },
+  photoButtons: { flexDirection: 'row', gap: spacing.md },
+  photoButton: { flex: 1 },
   titleBlock: { gap: spacing.sm },
   title: { color: colors.text, fontSize: 26, fontWeight: '800', letterSpacing: -0.3 },
   meta: { color: colors.textMuted, fontSize: 13 },

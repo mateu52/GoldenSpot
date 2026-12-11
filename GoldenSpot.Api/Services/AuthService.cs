@@ -70,7 +70,7 @@ public class AuthService(AppDbContext db, ITokenService tokenService) : IAuthSer
     private AuthResponse ToResponse(User user)
     {
         var (token, expiresAt) = tokenService.CreateToken(user);
-        return new AuthResponse(token, expiresAt, user.Id, user.Username, user.Email);
+        return new AuthResponse(token, expiresAt, user.Id, user.Username, user.Email, tokenService.IsAdmin(user));
     }
 
     private static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();

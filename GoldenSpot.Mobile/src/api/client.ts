@@ -120,6 +120,15 @@ export const spotsApi = {
         timeout: 120_000, // large photos over Wi-Fi/mobile data
       })
       .then((r) => r.data),
+  /** Replaces the photo of an existing spot (author or admin only) and returns the updated spot. */
+  replaceImage: async (id: number, image: LocalImage) =>
+    http
+      .put<PhotoSpotResponse>(`/api/spots/${id}/image`, await buildImageForm(image), {
+        headers: Platform.OS === 'web' ? {} : { 'Content-Type': 'multipart/form-data' },
+        transformRequest: (data) => data,
+        timeout: 120_000,
+      })
+      .then((r) => r.data),
   remove: (id: number) => http.delete(`/api/spots/${id}`).then(() => undefined),
   /** `date` is the local calendar date at the spot; omit for "today there". */
   conditions: (id: number, date?: IsoDate) =>

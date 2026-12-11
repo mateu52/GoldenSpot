@@ -17,4 +17,5 @@ public record AuthResponse(
     DateTime ExpiresAt,
     int UserId,
     string Username,
-    string Email);
+    string Email,
+    bool IsAdmin);

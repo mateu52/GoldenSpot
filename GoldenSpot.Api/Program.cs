@@ -51,9 +51,13 @@ builder.Services
             ValidateLifetime = true,
             ClockSkew = TimeSpan.FromMinutes(1),
             NameClaimType = "unique_name",
+            RoleClaimType = "role",
         };
     });
 builder.Services.AddAuthorization();
+
+builder.Services.AddOptions<AdminOptions>()
+    .Bind(builder.Configuration.GetSection(AdminOptions.SectionName));
 
 // Application services
 builder.Services.AddScoped<ITokenService, TokenService>();

@@ -13,6 +13,12 @@ public record ImageUploadResult(ImageUploadError Error, string? ImageUrl = null)
 public interface IImageStorageService
 {
     Task<ImageUploadResult> SaveAsync(IFormFile file, CancellationToken ct);
+
+    /// <summary>
+    /// Deletes a photo stored by <see cref="SaveAsync"/>, given its <c>/uploads/...</c> URL. Other URLs
+    /// (e.g. remote seed photos) are ignored. Never throws: a failure is only logged.
+    /// </summary>
+    void Delete(string? imageUrl);
 }
 
 /// <summary>
@@ -71,6 +77,28 @@ public class ImageStorageService(IWebHostEnvironment env, ILogger<ImageStorageSe
 
         logger.LogInformation("Stored uploaded image {FileName} ({Bytes} bytes)", fileName, file.Length);
         return new(ImageUploadError.None, $"/{UploadsFolder}/{fileName}");
+    }
+
+    public void Delete(string? imageUrl)
+    {
+        const string prefix = $"/{UploadsFolder}/";
+        if (imageUrl is null || !imageUrl.StartsWith(prefix, StringComparison.Ordinal))
+            return;
+
+        // Only a bare file name inside uploads/, never a path that could point elsewhere.
+        var fileName = imageUrl[prefix.Length..];
+        if (fileName.Length == 0 || fileName != Path.GetFileName(fileName) || fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            return;
+
+        try
+        {
+            File.Delete(Path.Combine(env.WebRootPath, UploadsFolder, fileName));
+            logger.LogInformation("Deleted replaced image {FileName}", fileName);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Could not delete replaced image {FileName}", fileName);
+        }
     }
 
     private static string? DetectExtension(ReadOnlySpan<byte> h)

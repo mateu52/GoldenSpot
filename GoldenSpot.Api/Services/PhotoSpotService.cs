@@ -20,9 +20,20 @@ public interface IPhotoSpotService
     Task<(SpotOperationStatus Status, PhotoSpotResponse? Spot)> UpdateAsync(
         int id, PhotoSpotRequest request, int userId, CancellationToken ct);
     Task<SpotOperationStatus> DeleteAsync(int id, int userId, CancellationToken ct);
+
+    /// <summary>
+    /// Stores <paramref name="file"/> as the spot's new photo. Allowed for the spot's author and for admins.
+    /// The previous photo is deleted if it was an upload. <c>ImageError</c> is set when the file is rejected.
+    /// </summary>
+    Task<SpotImageResult> ReplaceImageAsync(int id, IFormFile file, int userId, bool isAdmin, CancellationToken ct);
 }
 
-public class PhotoSpotService(AppDbContext db) : IPhotoSpotService
+public record SpotImageResult(
+    SpotOperationStatus Status,
+    ImageUploadError ImageError = ImageUploadError.None,
+    PhotoSpotResponse? Spot = null);
+
+public class PhotoSpotService(AppDbContext db, IImageStorageService imageStorage) : IPhotoSpotService
 {
     public async Task<List<PhotoSpotResponse>> GetAllAsync(PhotoSpotQuery query, CancellationToken ct)
     {
@@ -92,6 +103,38 @@ public class PhotoSpotService(AppDbContext db) : IPhotoSpotService
         db.PhotoSpots.Remove(spot);
         await db.SaveChangesAsync(ct);
         return SpotOperationStatus.Success;
+    }
+
+    public async Task<SpotImageResult> ReplaceImageAsync(
+        int id, IFormFile file, int userId, bool isAdmin, CancellationToken ct)
+    {
+        var spot = await db.PhotoSpots.FirstOrDefaultAsync(s => s.Id == id, ct);
+        if (spot is null)
+            return new(SpotOperationStatus.NotFound);
+        if (spot.UserId != userId && !isAdmin)
+            return new(SpotOperationStatus.Forbidden);
+
+        // Checked before saving anything, so a rejected request leaves no file behind.
+        var upload = await imageStorage.SaveAsync(file, ct);
+        if (upload.Error != ImageUploadError.None)
+            return new(SpotOperationStatus.Success, upload.Error);
+
+        var previous = spot.ImageUrl;
+        spot.ImageUrl = upload.ImageUrl;
+        try
+        {
+            await db.SaveChangesAsync(CancellationToken.None); // the file is already written; keep them in step
+        }
+        catch
+        {
+            imageStorage.Delete(upload.ImageUrl);
+            throw;
+        }
+
+        if (previous != spot.ImageUrl)
+            imageStorage.Delete(previous);
+
+        return new(SpotOperationStatus.Success, Spot: await GetByIdAsync(spot.Id, ct));
     }
 
     private static void Apply(PhotoSpot spot, PhotoSpotRequest request)

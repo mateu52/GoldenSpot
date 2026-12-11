@@ -11,9 +11,10 @@ namespace GoldenSpot.Api.Services;
 public interface ITokenService
 {
     (string Token, DateTime ExpiresAt) CreateToken(User user);
+    bool IsAdmin(User user);
 }
 
-public class TokenService(IOptions<JwtOptions> options) : ITokenService
+public class TokenService(IOptions<JwtOptions> options, IOptions<AdminOptions> adminOptions) : ITokenService
 {
     private readonly JwtOptions _jwt = options.Value;
 
@@ -21,13 +22,15 @@ public class TokenService(IOptions<JwtOptions> options) : ITokenService
     {
         var expiresAt = DateTime.UtcNow.AddMinutes(_jwt.ExpiresInMinutes);
 
-        var claims = new[]
+        var claims = new List<Claim>
         {
             new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
             new Claim(JwtRegisteredClaimNames.UniqueName, user.Username),
             new Claim(JwtRegisteredClaimNames.Email, user.Email),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
         };
+        if (IsAdmin(user))
+            claims.Add(new Claim("role", AdminOptions.Role));
 
         var credentials = new SigningCredentials(
             new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwt.Key)),
@@ -42,4 +45,6 @@ public class TokenService(IOptions<JwtOptions> options) : ITokenService
 
         return (new JwtSecurityTokenHandler().WriteToken(token), expiresAt);
     }
+
+    public bool IsAdmin(User user) => adminOptions.Value.IsAdmin(user.Email);
 }
