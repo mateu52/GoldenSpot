@@ -1,10 +1,13 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using GoldenSpot.Api.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace GoldenSpot.Api.Data;
 
 /// <summary>
-/// Development-only sample data: the "explorer" user and 10 real photo spots in Poland.
+/// Development-only sample data: the "explorer" user, 10 real photo spots in Poland (below) and
+/// 100 iconic spots across Europe (<c>Data/SeedSpotsEurope.json</c>, embedded in the assembly).
 /// Runs from Program.cs on every Development start:
 /// <list type="bullet">
 /// <item>explorer's password comes from the <c>Seed:ExplorerPassword</c> setting (appsettings.Development.json,
@@ -12,8 +15,11 @@ namespace GoldenSpot.Api.Data;
 /// <item>explorer's seed spots (matched by title) with an empty ImageUrl get their photo,</item>
 /// <item>while the PhotoSpots table has fewer than <see cref="MinSpotCount"/> rows, missing seed spots
 /// are added (the user and tags are reused, spots already present are skipped),</item>
+/// <item>the European spots are added once, in one transaction, while explorer has none of them; spots
+/// deleted later (e.g. by an admin) don't come back,</item>
 /// <item>explorer's spots that still point at the remote seed photo get a local copy in
-/// <c>wwwroot/uploads/seed-NN.jpg</c> (see <see cref="StoreSeedPhotosLocallyAsync"/>).</item>
+/// <c>wwwroot/uploads/seed-NN.jpg</c> / <c>seed-eu-NNN.jpg</c> (see <see cref="StoreSeedPhotosLocallyAsync"/>,
+/// which Program.cs runs in the background so the API starts at once).</item>
 /// </list>
 /// </summary>
 public static class DbSeeder
@@ -21,6 +27,9 @@ public static class DbSeeder
     public const int MinSpotCount = 10;
     public const string ExplorerEmail = "explorer@goldenspot.pl";
     public const string ExplorerUsername = "explorer";
+
+    /// <summary>Pause between two photo downloads, so Wikimedia doesn't start answering 429.</summary>
+    private static readonly TimeSpan DownloadPause = TimeSpan.FromSeconds(1.5);
 
     private record SeedSpot(
         string Title,
@@ -31,6 +40,23 @@ public static class DbSeeder
         string CameraSettings,
         string[] Tags,
         string ImageUrl);
+
+    /// <summary>
+    /// Data/SeedSpotsEurope.json: coordinates and lead photo (1280 px Wikimedia Commons thumbnail) of each
+    /// place's Wikipedia article; <c>source</c> is the Commons file page with author and license.
+    /// </summary>
+    private static readonly Lazy<SeedSpot[]> EuropeSpots = new(() =>
+    {
+        using var stream = typeof(DbSeeder).Assembly.GetManifestResourceStream("SeedSpotsEurope.json")
+            ?? throw new InvalidOperationException("Embedded resource SeedSpotsEurope.json is missing");
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+        return JsonSerializer.Deserialize<SeedSpot[]>(stream, options) ?? [];
+    });
+
+    /// <summary>Every seed spot with the local file its photo is stored in.</summary>
+    private static IEnumerable<(SeedSpot Spot, string FileName)> SeedPhotos =>
+        Spots.Select((s, i) => (s, $"seed-{i + 1:00}.jpg"))
+            .Concat(EuropeSpots.Value.Select((s, i) => (s, $"seed-eu-{i + 1:000}.jpg")));
 
     // Coordinates point at the shooting position (pier, viewpoint, bank across the river), not
     // necessarily at the subject itself.
@@ -111,13 +137,9 @@ public static class DbSeeder
             "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/82/Panorama_of_Malbork_Castle%2C_part_4.jpg/1280px-Panorama_of_Malbork_Castle%2C_part_4.jpg"),
     ];
 
-    public static async Task SeedAsync(
-        AppDbContext db, ILogger logger, string? explorerPassword, string webRootPath, HttpClient http,
-        CancellationToken ct = default)
-    {
-        await AddSpotsAndPhotoUrlsAsync(db, logger, explorerPassword, ct);
-        await StoreSeedPhotosLocallyAsync(db, logger, webRootPath, http, ct);
-    }
+    /// <summary>Adds the sample user and spots (fast; the photos are stored by <see cref="StoreSeedPhotosLocallyAsync"/>).</summary>
+    public static Task SeedAsync(AppDbContext db, ILogger logger, string? explorerPassword, CancellationToken ct = default) =>
+        AddSpotsAndPhotoUrlsAsync(db, logger, explorerPassword, ct);
 
     private static async Task AddSpotsAndPhotoUrlsAsync(
         AppDbContext db, ILogger logger, string? explorerPassword, CancellationToken ct)
@@ -132,7 +154,7 @@ public static class DbSeeder
         var existingByTitle = existing.ToLookup(s => s.Title);
 
         var imagesFilled = 0;
-        foreach (var seed in Spots)
+        foreach (var (seed, _) in SeedPhotos)
         {
             foreach (var spot in existingByTitle[seed.Title].Where(s => string.IsNullOrWhiteSpace(s.ImageUrl)))
             {
@@ -141,16 +163,23 @@ public static class DbSeeder
             }
         }
 
-        // New spots only while the database is (almost) empty.
+        // Polish spots only while the database is (almost) empty; the European batch once.
         var spotCount = await db.PhotoSpots.CountAsync(ct);
+        var toAdd = new List<SeedSpot>();
+        if (spotCount < MinSpotCount)
+            toAdd.AddRange(Spots);
+        if (!EuropeSpots.Value.Any(s => existingByTitle.Contains(s.Title)))
+            toAdd.AddRange(EuropeSpots.Value);
+        toAdd.RemoveAll(s => existingByTitle.Contains(s.Title));
+
         var added = 0;
-        if (spotCount < MinSpotCount && explorer is null && string.IsNullOrWhiteSpace(explorerPassword))
+        if (toAdd.Count > 0 && explorer is null && string.IsNullOrWhiteSpace(explorerPassword))
         {
             logger.LogWarning(
                 "Seed: '{Username}' and the sample spots were not created because Seed:ExplorerPassword is not set " +
                 "(see appsettings.Development.example.json)", ExplorerUsername);
         }
-        else if (spotCount < MinSpotCount)
+        else if (toAdd.Count > 0)
         {
             explorer ??= db.Users.Add(new User
             {
@@ -158,9 +187,9 @@ public static class DbSeeder
                 Username = ExplorerUsername,
                 PasswordHash = BCrypt.Net.BCrypt.HashPassword(explorerPassword),
             }).Entity;
-            var tagNames = Spots.SelectMany(s => s.Tags).Distinct().ToList();
+            var tagNames = toAdd.SelectMany(s => s.Tags).Distinct().ToList();
             var tags = await db.Tags.Where(t => tagNames.Contains(t.Name)).ToDictionaryAsync(t => t.Name, ct);
-            added = AddMissingSpots(db, explorer, existingByTitle, tags);
+            added = AddSpots(db, explorer, toAdd, tags);
         }
 
         if (added == 0 && imagesFilled == 0)
@@ -177,13 +206,17 @@ public static class DbSeeder
 
     /// <summary>
     /// Downloads the remote photo of every explorer seed spot that still uses it into
-    /// <c>wwwroot/uploads/seed-NN.jpg</c> and points ImageUrl at that file. Photos that a user replaced
-    /// are left alone. A failed download keeps the remote URL and is retried at the next start.
+    /// <c>wwwroot/uploads/seed-NN.jpg</c> / <c>seed-eu-NNN.jpg</c> and points ImageUrl at that file.
+    /// A file already on disk is reused without downloading. Photos that a user replaced are left alone.
+    /// A failed download keeps the remote URL and is retried at the next start.
     /// </summary>
-    private static async Task StoreSeedPhotosLocallyAsync(
-        AppDbContext db, ILogger logger, string webRootPath, HttpClient http, CancellationToken ct)
+    public static async Task StoreSeedPhotosLocallyAsync(
+        AppDbContext db, ILogger logger, string webRootPath, HttpClient http, CancellationToken ct = default)
     {
-        var remoteUrls = Spots.Select(s => s.ImageUrl).ToList();
+        var fileByUrl = new Dictionary<string, string>();
+        foreach (var (seed, fileName) in SeedPhotos)
+            fileByUrl.TryAdd(seed.ImageUrl, fileName);
+        var remoteUrls = fileByUrl.Keys.ToList();
         var spots = await db.PhotoSpots
             .Where(s => s.User.Email == ExplorerEmail && s.ImageUrl != null && remoteUrls.Contains(s.ImageUrl))
             .ToListAsync(ct);
@@ -193,22 +226,31 @@ public static class DbSeeder
         var directory = Path.Combine(webRootPath, "uploads");
         Directory.CreateDirectory(directory);
 
+        logger.LogInformation("Seed photos: storing {Count} photos in wwwroot/uploads in the background", spots.Count);
         var stored = 0;
+        var downloaded = false;
         foreach (var spot in spots)
         {
-            var index = remoteUrls.IndexOf(spot.ImageUrl!) + 1;
-            var fileName = $"seed-{index:00}.jpg";
+            var fileName = fileByUrl[spot.ImageUrl!];
             var path = Path.Combine(directory, fileName);
 
-            if (!File.Exists(path) && !await DownloadJpegAsync(http, spot.ImageUrl!, path, logger, ct))
-                continue;
+            if (!File.Exists(path))
+            {
+                if (downloaded)
+                    await Task.Delay(DownloadPause, ct);
+                downloaded = true;
+                if (!await DownloadJpegAsync(http, spot.ImageUrl!, path, logger, ct))
+                    continue;
+            }
 
             spot.ImageUrl = $"/uploads/{fileName}";
             stored++;
+            // Save as we go: photos show up in the app one batch at a time, and a stop keeps what is done.
+            if (stored % 10 == 0)
+                await db.SaveChangesAsync(ct);
         }
 
-        if (stored > 0)
-            await db.SaveChangesAsync(ct);
+        await db.SaveChangesAsync(ct);
         logger.LogInformation("Seed photos: {Stored} of {Total} stored locally in wwwroot/uploads", stored, spots.Count);
     }
 
@@ -254,9 +296,8 @@ public static class DbSeeder
         return false;
     }
 
-    /// <summary>Adds the seed spots explorer doesn't have yet; <paramref name="tags"/> holds existing tags by name.</summary>
-    private static int AddMissingSpots(
-        AppDbContext db, User explorer, ILookup<string, PhotoSpot> existingByTitle, Dictionary<string, Tag> tags)
+    /// <summary>Adds <paramref name="spots"/> for explorer; <paramref name="tags"/> holds existing tags by name.</summary>
+    private static int AddSpots(AppDbContext db, User explorer, List<SeedSpot> spots, Dictionary<string, Tag> tags)
     {
         Tag GetTag(string name)
         {
@@ -265,15 +306,14 @@ public static class DbSeeder
             return tag;
         }
 
-        // Stagger CreatedAt so the list (newest first) shows the spots in the order above.
+        // Stagger CreatedAt so the list (newest first) shows the spots in their order. The European spots
+        // are dated a month back, so they don't push users' own spots down the "Najnowsze" list.
         var now = DateTime.UtcNow;
+        var europe = EuropeSpots.Value.Select(s => s.Title).ToHashSet();
         var added = 0;
-        for (var i = 0; i < Spots.Length; i++)
+        for (var i = 0; i < spots.Count; i++)
         {
-            var s = Spots[i];
-            if (existingByTitle.Contains(s.Title))
-                continue;
-
+            var s = spots[i];
             db.PhotoSpots.Add(new PhotoSpot
             {
                 Title = s.Title,
@@ -283,7 +323,7 @@ public static class DbSeeder
                 BestTimeOfDay = s.BestTimeOfDay,
                 CameraSettings = s.CameraSettings,
                 ImageUrl = s.ImageUrl,
-                CreatedAt = now.AddMinutes(-i),
+                CreatedAt = (europe.Contains(s.Title) ? now.AddDays(-30) : now).AddMinutes(-i),
                 User = explorer,
                 Tags = s.Tags.Select(GetTag).ToList(),
             });

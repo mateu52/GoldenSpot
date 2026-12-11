@@ -7,6 +7,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- 100 European sample spots for the Development seeder (Data/DbSeeder.cs), read from the assembly. -->
+    <Content Remove="Data\SeedSpotsEurope.json" />
+    <EmbeddedResource Include="Data\SeedSpotsEurope.json" LogicalName="SeedSpotsEurope.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="BCrypt.Net-Next" Version="4.2.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="9.0.9" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="9.0.9" />

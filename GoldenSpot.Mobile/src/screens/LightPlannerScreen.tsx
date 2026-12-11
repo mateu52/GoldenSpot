@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import MapView, { Marker, Polyline, type LatLng } from 'react-native-maps';
 
 import { conditionsApi, getErrorMessage } from '../api/client';
@@ -8,10 +8,12 @@ import type { ConditionsResponse, GoldenHourWeatherResponse, IsoDate, TimeWindow
 import LightMoodPreview from '../components/LightMoodPreview';
 import LightNow, { isTodayThere } from '../components/LightNow';
 import { Button, ErrorBox, Section } from '../components/ui';
-import { useUserLocation, type Coordinates } from '../hooks/useUserLocation';
+import { locateOnce, useUserLocation, type Coordinates } from '../hooks/useUserLocation';
 import type { LightPlannerScreenProps } from '../navigation/types';
 import { colors, radius, ratingColors, ratingLabels, spacing } from '../theme';
+import { notify } from '../utils/confirm';
 import { addDays, formatClock, formatTimeSpan, formatWindow } from '../utils/format';
+import { searchPlaces, type Place } from '../utils/geocode';
 import { darkMapStyle, regionAround } from '../utils/map';
 import { azimuthAt, formatAzimuth } from '../utils/sun';
 
@@ -74,6 +76,55 @@ export default function LightPlannerScreen({ route }: LightPlannerScreenProps) {
   const [picked, setPicked] = useState<Coordinates | null>(null);
   const point = picked ?? fromParams ?? coords ?? (status !== 'pending' ? KRAKOW : null);
   const pinMoved = picked !== null;
+  // Name of the place picked from the search (cleared when the pin is moved by hand).
+  const [placeName, setPlaceName] = useState<string | null>(null);
+  const mapRef = useRef<MapView>(null);
+
+  const [query, setQuery] = useState('');
+  const [places, setPlaces] = useState<Place[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
+
+  /** Moves the pin (and the map) somewhere; the hours and directions reload through the effect below. */
+  const goTo = (target: Coordinates, delta: number, name: string | null) => {
+    setPicked(target);
+    setPlaceName(name);
+    mapRef.current?.animateToRegion(regionAround(target, delta), 700);
+  };
+
+  const search = async () => {
+    Keyboard.dismiss();
+    if (query.trim().length < 2) return;
+    setSearching(true);
+    setSearchError(null);
+    try {
+      const found = await searchPlaces(query);
+      setPlaces(found);
+      if (found.length === 0) setSearchError('Nie znaleziono takiego miejsca. Spróbuj innej nazwy.');
+    } catch (e) {
+      setPlaces(null);
+      setSearchError(e instanceof Error ? e.message : 'Nie udało się wyszukać miejsca.');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const choosePlace = (place: Place) => {
+    setPlaces(null);
+    setQuery(place.name);
+    goTo({ latitude: place.latitude, longitude: place.longitude }, place.delta, place.name);
+  };
+
+  const goToMe = async () => {
+    setLocating(true);
+    const result = await locateOnce();
+    setLocating(false);
+    if (result.status === 'ok') goTo(result.coords, 0.15, 'Moja lokalizacja');
+    else if (result.status === 'denied')
+      notify('Brak zgody na lokalizację', 'Włącz dostęp do lokalizacji dla GoldenSpot w ustawieniach telefonu.');
+    else notify('Nie udało się ustalić pozycji', 'Sprawdź, czy GPS jest włączony, i spróbuj ponownie.');
+  };
 
   // null = "today at the place" (the API decides); todayThere is learnt from that answer.
   const [date, setDate] = useState<IsoDate | null>(null);
@@ -155,16 +206,86 @@ export default function LightPlannerScreen({ route }: LightPlannerScreenProps) {
       />
     );
 
+  const subtitle = placeName ?? (pinMoved ? 'Wybrany punkt' : params?.title);
+
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      {params?.title && (
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <View style={styles.searchRow}>
+        <View style={styles.searchBox}>
+          <Ionicons name="search" size={16} color={colors.textMuted} />
+          <TextInput
+            style={styles.searchInput}
+            value={query}
+            onChangeText={(text) => {
+              setQuery(text);
+              setSearchError(null);
+              if (!text) setPlaces(null);
+            }}
+            placeholder="Miasto lub miejsce, np. Paryż, Lofoty, Tatry…"
+            placeholderTextColor={colors.textFaint}
+            returnKeyType="search"
+            onSubmitEditing={search}
+            autoCorrect={false}
+          />
+          {searching ? (
+            <ActivityIndicator size="small" color={colors.gold} />
+          ) : (
+            query.trim().length >= 2 && (
+              <Pressable accessibilityRole="button" accessibilityLabel="Szukaj" onPress={search} hitSlop={8}>
+                <Text style={styles.searchAction}>Szukaj</Text>
+              </Pressable>
+            )
+          )}
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Moja lokalizacja"
+          onPress={goToMe}
+          disabled={locating}
+          style={({ pressed }) => [styles.meButton, pressed && { opacity: 0.8 }]}
+        >
+          {locating ? (
+            <ActivityIndicator size="small" color={colors.background} />
+          ) : (
+            <Ionicons name="locate" size={18} color={colors.background} />
+          )}
+        </Pressable>
+      </View>
+      {searchError && <Text style={styles.searchError}>{searchError}</Text>}
+      {places && places.length > 0 && (
+        <View style={styles.places}>
+          {places.map((place, i) => (
+            <Pressable
+              key={place.id}
+              onPress={() => choosePlace(place)}
+              style={({ pressed }) => [styles.place, i > 0 && styles.placeBorder, pressed && { backgroundColor: colors.surfaceRaised }]}
+            >
+              <Ionicons name="location-outline" size={16} color={colors.gold} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.placeName} numberOfLines={1}>
+                  {place.name}
+                </Text>
+                {!!place.detail && (
+                  <Text style={styles.placeDetail} numberOfLines={1}>
+                    {place.detail}
+                  </Text>
+                )}
+              </View>
+            </Pressable>
+          ))}
+          <Text style={styles.attribution}>Wyniki: © OpenStreetMap</Text>
+        </View>
+      )}
+
+      {subtitle && (
         <Text style={styles.subtitle} numberOfLines={1}>
-          {pinMoved ? 'Wybrany punkt' : params.title}
+          {subtitle}
         </Text>
       )}
 
       <View style={styles.mapBox}>
         <MapView
+          ref={mapRef}
           style={StyleSheet.absoluteFill}
           initialRegion={regionAround(point, 0.15)}
           customMapStyle={darkMapStyle}
@@ -174,7 +295,10 @@ export default function LightPlannerScreen({ route }: LightPlannerScreenProps) {
           toolbarEnabled={false}
           showsCompass
           onPress={(e) => {
-            if (e.nativeEvent.action !== 'marker-press') setPicked(e.nativeEvent.coordinate);
+            if (e.nativeEvent.action !== 'marker-press') {
+              setPicked(e.nativeEvent.coordinate);
+              setPlaceName(null);
+            }
           }}
           onRegionChangeComplete={(region) => setLineKm(Math.max(0.05, region.latitudeDelta * 111.32 * 0.4))}
         >
@@ -182,7 +306,11 @@ export default function LightPlannerScreen({ route }: LightPlannerScreenProps) {
           {line(directions?.goldenEvening, LINE.goldenEvening, true)}
           {line(directions?.sunrise, LINE.sunrise)}
           {line(directions?.sunset, LINE.sunset)}
-          <Marker coordinate={point} draggable pinColor={colors.gold} onDragEnd={(e) => setPicked(e.nativeEvent.coordinate)} />
+          <Marker coordinate={point} draggable pinColor={colors.gold} onDragEnd={(e) => {
+              setPicked(e.nativeEvent.coordinate);
+              setPlaceName(null);
+            }}
+          />
         </MapView>
         {loading && (
           <View style={styles.mapLoading} pointerEvents="none">
@@ -365,6 +493,42 @@ const styles = StyleSheet.create({
   content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm, backgroundColor: colors.background },
   subtitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
+  searchRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
+  searchBox: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  searchInput: { flex: 1, color: colors.text, fontSize: 14, paddingVertical: spacing.sm + 2 },
+  searchAction: { color: colors.gold, fontWeight: '800', fontSize: 13 },
+  meButton: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.gold,
+  },
+  searchError: { color: colors.danger, fontSize: 12, marginTop: -spacing.xs },
+  places: {
+    marginTop: -spacing.xs,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    overflow: 'hidden',
+  },
+  place: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 2 },
+  placeBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  placeName: { color: colors.text, fontSize: 14, fontWeight: '600' },
+  placeDetail: { color: colors.textMuted, fontSize: 12 },
+  attribution: { color: colors.textFaint, fontSize: 10, textAlign: 'right', padding: spacing.xs + 2 },
   mapBox: { height: 300, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: colors.surface },
   mapLoading: {
     position: 'absolute',

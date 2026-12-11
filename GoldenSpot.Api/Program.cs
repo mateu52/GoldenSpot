@@ -153,22 +153,49 @@ var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
 {
-    // Sample data (user "explorer" + 10 spots) when the database is (almost) empty.
+    // Sample data: user "explorer", 10 Polish spots when the database is (almost) empty, 100 European spots once.
     // A failure (e.g. migrations not applied yet) is logged and doesn't stop the API.
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     var seedLogger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+    var seeded = false;
     try
     {
-        // Wikimedia asks automated clients for a descriptive User-Agent.
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("GoldenSpotDevSeeder/1.0 (development sample data)");
-        await DbSeeder.SeedAsync(
-            db, seedLogger, app.Configuration["Seed:ExplorerPassword"], app.Environment.WebRootPath, http);
+        await DbSeeder.SeedAsync(db, seedLogger, app.Configuration["Seed:ExplorerPassword"]);
+        seeded = true;
     }
     catch (Exception ex)
     {
         seedLogger.LogError(ex, "Database seeding failed. Did you run 'dotnet ef database update'?");
+    }
+
+    // Seed photos (over 100 downloads on the first start) are stored in the background, so the API
+    // answers at once; a spot shows its remote photo URL until its local copy is ready.
+    if (seeded)
+    {
+        var services = app.Services;
+        var stopping = app.Lifetime.ApplicationStopping;
+        var webRoot = app.Environment.WebRootPath;
+        _ = Task.Run(async () =>
+        {
+            using var photoScope = services.CreateScope();
+            var logger = photoScope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+            try
+            {
+                // Wikimedia asks automated clients for a descriptive User-Agent.
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("GoldenSpotDevSeeder/1.0 (development sample data)");
+                await DbSeeder.StoreSeedPhotosLocallyAsync(
+                    photoScope.ServiceProvider.GetRequiredService<AppDbContext>(), logger, webRoot, http, stopping);
+            }
+            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+            {
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Storing seed photos failed; they are retried at the next start");
+            }
+        });
     }
 
     app.MapOpenApi();                 // /openapi/v1.json
