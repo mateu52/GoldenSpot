@@ -124,11 +124,28 @@ export interface PhotoSpotResponse {
   /** The author is an admin right now (Admin:Emails on the server). */
   authorIsAdmin: boolean;
   tags: string[];
+  /** Kilometres from the lat/lon sent to GET /api/spots; null/absent everywhere else. */
+  distanceKm?: number | null;
 }
 
+export type SpotSort = 'Newest' | 'Nearest';
+
+/** Filters of GET /api/spots. `radiusKm` and sort 'Nearest' need `lat`/`lon`. */
 export interface PhotoSpotQuery {
+  /** Searched in the title, the description and the tags (case-insensitive). */
+  q?: string;
   tag?: string;
   bestTimeOfDay?: TimeOfDay;
+  lat?: number;
+  lon?: number;
+  radiusKm?: number;
+  sort?: SpotSort;
+}
+
+/** A row of GET /api/tags/popular. */
+export interface TagCountResponse {
+  name: string;
+  spotsCount: number;
 }
 
 // ---- DTOs/ConditionsDtos.cs ----

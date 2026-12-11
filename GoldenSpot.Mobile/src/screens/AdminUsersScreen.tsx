@@ -11,15 +11,7 @@ import { Button, CenteredMessage, ErrorBox, TextField } from '../components/ui';
 import type { ProfileStackScreenProps } from '../navigation/types';
 import { colors, radius, spacing } from '../theme';
 import { confirmDestructive } from '../utils/confirm';
-import { formatDayLong } from '../utils/format';
-
-/** "1 spot", "3 spoty", "5 spotów", "22 spoty" (Polish plural). */
-function spotsLabel(n: number): string {
-  if (n === 1) return '1 spot';
-  const last = n % 10;
-  const lastTwo = n % 100;
-  return last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14) ? `${n} spoty` : `${n} spotów`;
-}
+import { formatDayLong, spotsLabel } from '../utils/format';
 
 function errorMessage(e: unknown): string {
   // 403: the account is no longer in Admin:Emails (the server checks it live).

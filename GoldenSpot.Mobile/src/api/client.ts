@@ -14,6 +14,7 @@ import type {
   PhotoSpotRequest,
   PhotoSpotResponse,
   ProblemDetails,
+  TagCountResponse,
   ProfileResponse,
   PublicProfileResponse,
   RegisterRequest,
@@ -167,8 +168,15 @@ async function buildImageForm(image: LocalImage): Promise<FormData> {
 }
 
 export const spotsApi = {
+  /** Empty/undefined filters are left out of the query string. */
   list: (query?: PhotoSpotQuery) =>
-    http.get<PhotoSpotResponse[]>('/api/spots', { params: query }).then((r) => r.data),
+    http
+      .get<PhotoSpotResponse[]>('/api/spots', {
+        params: query
+          ? Object.fromEntries(Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== ''))
+          : undefined,
+      })
+      .then((r) => r.data),
   get: (id: number) => http.get<PhotoSpotResponse>(`/api/spots/${id}`).then((r) => r.data),
   /** Spots added by the logged-in user, newest first. */
   mine: () => http.get<PhotoSpotResponse[]>('/api/spots/mine').then((r) => r.data),
@@ -211,6 +219,12 @@ export const adminApi = {
   users: (q?: string) =>
     http.get<AdminUserResponse[]>('/api/admin/users', { params: q ? { q } : undefined }).then((r) => r.data),
   deleteUser: (id: number) => http.delete(`/api/admin/users/${id}`).then(() => undefined),
+};
+
+export const tagsApi = {
+  /** Tags used by at least one spot, most used first. */
+  popular: (limit = 12) =>
+    http.get<TagCountResponse[]>('/api/tags/popular', { params: { limit } }).then((r) => r.data),
 };
 
 export const conditionsApi = {

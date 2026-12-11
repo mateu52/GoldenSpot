@@ -75,3 +75,11 @@ export function formatDistance(km: number): string {
 export function formatDayLong(iso: IsoDateTime): string {
   return new Date(iso).toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' });
 }
+
+/** "1 spot", "3 spoty", "5 spotów", "22 spoty" (Polish plural). */
+export function spotsLabel(n: number): string {
+  if (n === 1) return '1 spot';
+  const last = n % 10;
+  const lastTwo = n % 100;
+  return last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14) ? `${n} spoty` : `${n} spotów`;
+}

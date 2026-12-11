@@ -14,7 +14,10 @@ public enum SpotOperationStatus
 
 public interface IPhotoSpotService
 {
+    /// <summary>Spots matching the filters (text, tag, time of day, radius), newest or nearest first.</summary>
     Task<List<PhotoSpotResponse>> GetAllAsync(PhotoSpotQuery query, CancellationToken ct);
+    /// <summary>Tags used by at least one spot, most used first.</summary>
+    Task<List<TagCountResponse>> GetPopularTagsAsync(int limit, CancellationToken ct);
     Task<PhotoSpotResponse?> GetByIdAsync(int id, CancellationToken ct);
     /// <summary>Spots added by this user, newest first.</summary>
     Task<List<PhotoSpotResponse>> GetByAuthorAsync(int userId, CancellationToken ct);
@@ -53,11 +56,60 @@ public class PhotoSpotService(AppDbContext db, IImageStorageService imageStorage
         if (query.BestTimeOfDay is { } time)
             spots = spots.Where(s => s.BestTimeOfDay == time);
 
-        return await spots
+        if (!string.IsNullOrWhiteSpace(query.Q))
+        {
+            var pattern = ContainsPattern(query.Q);
+            spots = spots.Where(s =>
+                EF.Functions.ILike(s.Title, pattern, LikeEscape) ||
+                (s.Description != null && EF.Functions.ILike(s.Description, pattern, LikeEscape)) ||
+                s.Tags.Any(t => EF.Functions.ILike(t.Name, pattern, LikeEscape)));
+        }
+
+        if (query is { Lat: { } boxLat, Lon: { } boxLon, RadiusKm: { } boxRadius })
+        {
+            // Cheap pre-filter in SQL; the exact distance check runs below.
+            var box = GeoMath.BoundingBox(boxLat, boxLon, boxRadius);
+            spots = spots.Where(s => s.Latitude >= box.MinLat && s.Latitude <= box.MaxLat);
+            spots = box.LonWraps
+                ? spots.Where(s => s.Longitude >= box.MinLon || s.Longitude <= box.MaxLon)
+                : spots.Where(s => s.Longitude >= box.MinLon && s.Longitude <= box.MaxLon);
+        }
+
+        var results = await spots
             .OrderByDescending(s => s.CreatedAt)
             .Select(ToResponse(admins.NormalizedEmails))
             .ToListAsync(ct);
+
+        if (query is not { Lat: { } lat, Lon: { } lon })
+            return results;
+
+        IEnumerable<PhotoSpotResponse> withDistance = results.Select(s =>
+            s with { DistanceKm = Math.Round(GeoMath.DistanceKm(lat, lon, s.Latitude, s.Longitude), 2) });
+        if (query.RadiusKm is { } radius)
+            withDistance = withDistance.Where(s => s.DistanceKm <= radius);
+        if (query.Sort == SpotSort.Nearest)
+            withDistance = withDistance.OrderBy(s => s.DistanceKm).ThenByDescending(s => s.CreatedAt);
+        return withDistance.ToList();
     }
+
+    public Task<List<TagCountResponse>> GetPopularTagsAsync(int limit, CancellationToken ct) =>
+        db.Tags.AsNoTracking()
+            .Select(t => new { t.Name, Count = t.PhotoSpots.Count })
+            .Where(t => t.Count > 0)
+            .OrderByDescending(t => t.Count)
+            .ThenBy(t => t.Name)
+            .Take(limit)
+            .Select(t => new TagCountResponse(t.Name, t.Count))
+            .ToListAsync(ct);
+
+    private const string LikeEscape = @"\";
+
+    /// <summary>"%text%" for ILIKE, with %, _ and the escape character matched literally.</summary>
+    private static string ContainsPattern(string text) =>
+        "%" + text.Trim()
+            .Replace(LikeEscape, LikeEscape + LikeEscape)
+            .Replace("%", LikeEscape + "%")
+            .Replace("_", LikeEscape + "_") + "%";
 
     public Task<List<PhotoSpotResponse>> GetByAuthorAsync(int userId, CancellationToken ct) =>
         db.PhotoSpots.AsNoTracking()
@@ -223,5 +275,6 @@ public class PhotoSpotService(AppDbContext db, IImageStorageService imageStorage
             s.UserId,
             s.User.Username,
             adminEmails.Contains(s.User.Email),
-            s.Tags.OrderBy(t => t.Name).Select(t => t.Name).ToList());
+            s.Tags.OrderBy(t => t.Name).Select(t => t.Name).ToList(),
+            null); // DistanceKm: filled in by GetAllAsync when the caller sent lat/lon
 }

@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
 import { getErrorMessage, imageSource, spotsApi } from '../api/client';
-import type { PhotoSpotResponse } from '../api/types';
+import type { PhotoSpotQuery, PhotoSpotResponse } from '../api/types';
+import SpotFilters, { EMPTY_FILTERS, hasAnyFilter, type SpotFiltersState } from '../components/SpotFilters';
 import SpotsMap from '../components/SpotsMap';
 import { Button, CenteredMessage, TagChip, type IconName } from '../components/ui';
 import { useUserLocation, type Coordinates } from '../hooks/useUserLocation';
@@ -12,6 +13,9 @@ import { colors, radius, spacing } from '../theme';
 import { distanceKm, formatDistance, timeOfDayLabels } from '../utils/format';
 
 type ViewMode = 'list' | 'map';
+
+/** Delay between the last keystroke in the search field and the request. */
+const SEARCH_DEBOUNCE_MS = 350;
 
 const VIEW_MODES: { value: ViewMode; label: string; icon: IconName }[] = [
   { value: 'list', label: 'Lista', icon: 'list' },
@@ -44,24 +48,64 @@ function ViewModeToggle({ value, onChange }: { value: ViewMode; onChange: (mode:
 export default function SpotsListScreen({ navigation, route }: SpotsStackScreenProps<'SpotsList'>) {
   const [spots, setSpots] = useState<PhotoSpotResponse[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('list');
-  const userLocation = useUserLocation();
+  const { coords: userLocation, status: locationStatus } = useUserLocation();
 
+  const [filters, setFilters] = useState<SpotFiltersState>(EMPTY_FILTERS);
+  const [debouncedQ, setDebouncedQ] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQ(filters.q.trim()), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [filters.q]);
+  /** Identifies the filters of the results on screen; the map re-frames itself when it changes. */
+  const [resultsKey, setResultsKey] = useState('');
+
+  // Rounded so small GPS jitter doesn't change the request; ~100 m is plenty for distances.
+  const lat = userLocation ? Math.round(userLocation.latitude * 1000) / 1000 : undefined;
+  const lon = userLocation ? Math.round(userLocation.longitude * 1000) / 1000 : undefined;
+  const query = useMemo<PhotoSpotQuery>(
+    () => ({
+      q: debouncedQ || undefined,
+      bestTimeOfDay: filters.bestTimeOfDay ?? undefined,
+      tag: filters.tag ?? undefined,
+      lat,
+      lon,
+      // Distance filter and "nearest first" only with a known position (the chips are disabled otherwise).
+      radiusKm: lat !== undefined ? (filters.radiusKm ?? undefined) : undefined,
+      sort: lat !== undefined ? filters.sort : 'Newest',
+    }),
+    [debouncedQ, filters.bestTimeOfDay, filters.tag, filters.radiusKm, filters.sort, lat, lon],
+  );
+  const filterKey = JSON.stringify([query.q, query.bestTimeOfDay, query.tag, query.radiusKm, query.sort]);
+
+  /** Ignores responses of superseded requests (typing, quick chip changes). */
+  const requestId = useRef(0);
   const load = useCallback(async () => {
+    const id = ++requestId.current;
+    setLoading(true);
     try {
+      const result = await spotsApi.list(query);
+      if (id !== requestId.current) return;
       setError(null);
-      setSpots(await spotsApi.list());
+      setSpots(result); // the previous results stay on screen until these arrive
+      setResultsKey(filterKey);
     } catch (e) {
-      setError(getErrorMessage(e));
+      if (id === requestId.current) setError(getErrorMessage(e));
+    } finally {
+      if (id === requestId.current) setLoading(false);
     }
-  }, []);
+  }, [query, filterKey]);
 
-  // Initial load, and a reload whenever another screen bumps `refreshAt` (e.g. after adding a spot).
+  // Initial load, a reload when the filters change, and whenever another screen bumps `refreshAt`
+  // (e.g. after adding, editing or deleting a spot).
   const refreshAt = route.params?.refreshAt;
   useEffect(() => {
     load();
   }, [load, refreshAt]);
+
+  const filtered = hasAnyFilter(filters);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -79,7 +123,7 @@ export default function SpotsListScreen({ navigation, route }: SpotsStackScreenP
     );
   }
 
-  if (error && !spots?.length) {
+  if (error && spots === null) {
     return (
       <CenteredMessage
         icon="cloud-offline-outline"
@@ -94,24 +138,52 @@ export default function SpotsListScreen({ navigation, route }: SpotsStackScreenP
     <View style={styles.screen}>
       <View style={styles.toggleBar}>
         <ViewModeToggle value={viewMode} onChange={setViewMode} />
+        <SpotFilters
+          filters={filters}
+          onChange={setFilters}
+          locationStatus={locationStatus}
+          resultCount={spots ? spots.length : null}
+          loading={loading && !refreshing}
+        />
+        {error && spots !== null && <Text style={styles.inlineError}>{error}</Text>}
       </View>
       {viewMode === 'map' ? (
-        <SpotsMap spots={spots ?? []} userLocation={userLocation} onOpenSpot={openSpot} />
+        <SpotsMap
+          spots={spots ?? []}
+          userLocation={userLocation}
+          onOpenSpot={openSpot}
+          resultsKey={resultsKey}
+          radiusKm={query.radiusKm ?? null}
+          filtered={filtered}
+        />
       ) : (
         <FlatList
           data={spots ?? []}
           keyExtractor={(item) => String(item.id)}
           contentContainerStyle={styles.list}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.gold} colors={[colors.gold]} />}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           ListHeaderComponent={
-            <Text style={styles.header}>Miejsca, w których światło robi robotę.</Text>
+            filtered ? undefined : <Text style={styles.header}>Miejsca, w których światło robi robotę.</Text>
           }
           ListEmptyComponent={
-            <CenteredMessage
-              icon="camera-outline"
-              title="Brak spotów"
-              message="Nikt jeszcze nie dodał miejsca. Dodaj pierwszy spot w zakładce „Dodaj spot”."
-            />
+            filtered ? (
+              <CenteredMessage
+                icon="search-outline"
+                title="Brak spotów pasujących do filtrów"
+                message="Zmień wyszukiwanie lub filtry."
+                action={
+                  <Button title="Wyczyść filtry" variant="outline" icon="close-circle-outline" onPress={() => setFilters(EMPTY_FILTERS)} />
+                }
+              />
+            ) : (
+              <CenteredMessage
+                icon="camera-outline"
+                title="Brak spotów"
+                message="Nikt jeszcze nie dodał miejsca. Dodaj pierwszy spot w zakładce „Dodaj spot”."
+              />
+            )
           }
           renderItem={({ item }) => (
             <SpotCard spot={item} userLocation={userLocation} onOpen={() => openSpot(item)} />
@@ -134,9 +206,10 @@ function SpotCard({
   const [imageFailed, setImageFailed] = useState(false);
   const image = imageSource(spot.imageUrl);
   const showImage = !!image && !imageFailed;
-  const distance = userLocation
-    ? distanceKm(userLocation.latitude, userLocation.longitude, spot.latitude, spot.longitude)
-    : null;
+  // From the API when it got the position; otherwise computed here.
+  const distance =
+    spot.distanceKm ??
+    (userLocation ? distanceKm(userLocation.latitude, userLocation.longitude, spot.latitude, spot.longitude) : null);
 
   return (
     <Pressable onPress={onOpen} style={({ pressed }) => [styles.card, pressed && { opacity: 0.9 }]}>
@@ -188,6 +261,7 @@ function SpotCard({
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   toggleBar: {
+    gap: spacing.sm,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
     paddingBottom: spacing.sm,
@@ -216,6 +290,7 @@ const styles = StyleSheet.create({
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
   list: { padding: spacing.lg, paddingTop: spacing.sm, gap: spacing.lg, flexGrow: 1 },
   header: { color: colors.textMuted, fontSize: 14, marginBottom: spacing.xs },
+  inlineError: { color: colors.danger, fontSize: 12 },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.lg,

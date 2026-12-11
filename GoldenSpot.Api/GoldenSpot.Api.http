@@ -59,6 +59,15 @@ Authorization: Bearer {{token}}
 
 ### List spots (optional filters: tag, bestTimeOfDay)
 GET {{GoldenSpot.Api_HostAddress}}/api/spots?tag=mountains&bestTimeOfDay=Sunrise
+
+### Search spots: text in title/description/tags (case-insensitive)
+GET {{GoldenSpot.Api_HostAddress}}/api/spots?q=zamek
+
+### Spots within 50 km of a point, nearest first (each result has distanceKm)
+GET {{GoldenSpot.Api_HostAddress}}/api/spots?lat=50.0614&lon=19.9366&radiusKm=50&sort=nearest
+
+### Popular tags (filter chips), most used first; limit 1-50
+GET {{GoldenSpot.Api_HostAddress}}/api/tags/popular?limit=12
 Accept: application/json
 
 ### Get one spot
