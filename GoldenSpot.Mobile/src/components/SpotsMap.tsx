@@ -23,6 +23,8 @@ interface Props {
   radiusKm: number | null;
   /** Whether a filter or search is active (for the "no results" banner). */
   filtered: boolean;
+  /** "Planer światła" button: opens the planner at the centre of the current map view. */
+  onOpenPlanner?: (center: Coordinates) => void;
 }
 
 /**
@@ -30,7 +32,7 @@ interface Props {
  * time of day, distance) that leads to the details; tapping the map closes it. "Wyśrodkuj na mnie" centers
  * on a fresh GPS fix.
  */
-export default function SpotsMap({ spots, userLocation, onOpenSpot, resultsKey, radiusKm, filtered }: Props) {
+export default function SpotsMap({ spots, userLocation, onOpenSpot, resultsKey, radiusKm, filtered, onOpenPlanner }: Props) {
   const mapRef = useRef<MapView>(null);
   const [locating, setLocating] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -41,6 +43,8 @@ export default function SpotsMap({ spots, userLocation, onOpenSpot, resultsKey, 
   const [initialRegion] = useState(
     () => regionForCoordinates(spots) ?? (userLocation ? regionAround(userLocation, 0.2) : POLAND_REGION),
   );
+  // Centre of the current view, for the light planner.
+  const center = useRef<Coordinates>({ latitude: initialRegion.latitude, longitude: initialRegion.longitude });
 
   // New filters (not a plain refresh): frame the new results, or the radius circle when nothing matched.
   const lastKey = useRef(resultsKey);
@@ -78,6 +82,9 @@ export default function SpotsMap({ spots, userLocation, onOpenSpot, resultsKey, 
         showsMyLocationButton={false}
         toolbarEnabled={false}
         showsCompass
+        onRegionChangeComplete={(region) => {
+          center.current = { latitude: region.latitude, longitude: region.longitude };
+        }}
         // iOS also reports marker taps here; only a tap on the map itself closes the card.
         onPress={(e) => {
           if (e.nativeEvent.action !== 'marker-press') setSelectedId(null);
@@ -110,6 +117,18 @@ export default function SpotsMap({ spots, userLocation, onOpenSpot, resultsKey, 
               : 'Brak spotów do pokazania. Dodaj pierwszy w zakładce „Dodaj spot”.'}
           </Text>
         </View>
+      )}
+
+      {onOpenPlanner && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Planer światła dla środka mapy"
+          onPress={() => onOpenPlanner(center.current)}
+          style={({ pressed }) => [styles.plannerFab, selected && styles.fabAboveCard, pressed && { opacity: 0.85 }]}
+        >
+          <Ionicons name="compass-outline" size={18} color={colors.gold} />
+          <Text style={styles.plannerText}>Planer światła</Text>
+        </Pressable>
       )}
 
       <Pressable
@@ -246,6 +265,21 @@ const styles = StyleSheet.create({
   },
   fabAboveCard: { bottom: spacing.lg + CARD_HEIGHT + spacing.md },
   fabText: { color: colors.background, fontSize: 14, fontWeight: '700' },
+  plannerFab: {
+    position: 'absolute',
+    left: spacing.lg,
+    bottom: spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(22, 22, 26, 0.92)',
+    borderWidth: 1,
+    borderColor: colors.gold,
+  },
+  plannerText: { color: colors.gold, fontSize: 13, fontWeight: '700' },
   card: {
     position: 'absolute',
     left: spacing.lg,

@@ -5,6 +5,7 @@ import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, Re
 import { getErrorMessage, imageSource, spotsApi } from '../api/client';
 import type { ConditionsResponse, GoldenHourWeatherResponse, PhotoSpotResponse, TimeWindow } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import LightNow, { isTodayThere } from '../components/LightNow';
 import LikeButton from '../components/LikeButton';
 import { AdminBadge } from '../components/ProfileParts';
 import SpotComments, { type SpotCommentsHandle } from '../components/SpotComments';
@@ -15,6 +16,7 @@ import { colors, radius, ratingColors, ratingLabels, spacing } from '../theme';
 import { addDays, formatClock, formatDate, formatTimeSpan, formatWindow, timeOfDayLabels } from '../utils/format';
 import { confirmDestructive } from '../utils/confirm';
 import { pickPhoto, type PhotoSource } from '../utils/photoPicker';
+import { isWindowActive } from '../utils/sun';
 
 type Day = 'today' | 'tomorrow';
 
@@ -299,7 +301,28 @@ export default function SpotDetailsScreen({ route, navigation }: SpotDetailsScre
           })}
         </View>
 
-        <ConditionsView conditions={conditions} loading={conditionsLoading} error={conditionsError} onRetry={loadConditions} />
+        <ConditionsView
+        conditions={conditions}
+        loading={conditionsLoading}
+        error={conditionsError}
+        onRetry={loadConditions}
+        latitude={spot.latitude}
+        longitude={spot.longitude}
+      />
+
+      <Button
+        title="Otwórz w Planerze światła"
+        icon="compass-outline"
+        variant="outline"
+        onPress={() =>
+          navigation.push('LightPlanner', {
+            latitude: spot.latitude,
+            longitude: spot.longitude,
+            title: spot.title,
+            imageUrl: spot.imageUrl ?? undefined,
+          })
+        }
+      />
 
         <SpotComments ref={commentsRef} spotId={spot.id} />
       </ScrollView>
@@ -312,11 +335,15 @@ function ConditionsView({
   loading,
   error,
   onRetry,
+  latitude,
+  longitude,
 }: {
   conditions: ConditionsResponse | null;
   loading: boolean;
   error: string | null;
   onRetry: () => void;
+  latitude: number;
+  longitude: number;
 }) {
   if (loading && !conditions) {
     return (
@@ -336,6 +363,10 @@ function ConditionsView({
   if (!conditions) return null;
 
   const { sun, weather } = conditions;
+  // The phase bar and the "teraz" marks only make sense for today at the spot.
+  const today = isTodayThere(sun);
+  const now = new Date();
+  const active = (w: TimeWindow) => today && isWindowActive(w, now);
 
   return (
     <View style={[styles.conditions, loading && { opacity: 0.5 }]}>
@@ -348,6 +379,8 @@ function ConditionsView({
         <Text style={styles.summaryText}>{conditions.summary}</Text>
       </View>
 
+      {today && <LightNow sun={sun} latitude={latitude} longitude={longitude} />}
+
       {sun.note && (
         <View style={styles.note}>
           <Ionicons name="information-circle-outline" size={16} color={colors.textMuted} />
@@ -356,16 +389,16 @@ function ConditionsView({
       )}
 
       <Section title="Rano" icon="sunny-outline">
-        <WindowRow kind="blue" label="Niebieska godzina" window={sun.morningBlueHour} />
-        <WindowRow kind="gold" label="Złota godzina" window={sun.morningGoldenHour} />
+        <WindowRow kind="blue" label="Niebieska godzina" window={sun.morningBlueHour} active={active(sun.morningBlueHour)} />
+        <WindowRow kind="gold" label="Złota godzina" window={sun.morningGoldenHour} active={active(sun.morningGoldenHour)} />
         <ClockRow icon="arrow-up-outline" label="Wschód" value={formatClock(sun.sunrise)} />
         <ForecastView forecast={weather.morningGoldenHour} />
       </Section>
 
       <Section title="Wieczór" icon="moon-outline">
-        <WindowRow kind="gold" label="Złota godzina" window={sun.eveningGoldenHour} />
+        <WindowRow kind="gold" label="Złota godzina" window={sun.eveningGoldenHour} active={active(sun.eveningGoldenHour)} />
         <ClockRow icon="arrow-down-outline" label="Zachód" value={formatClock(sun.sunset)} />
-        <WindowRow kind="blue" label="Niebieska godzina" window={sun.eveningBlueHour} />
+        <WindowRow kind="blue" label="Niebieska godzina" window={sun.eveningBlueHour} active={active(sun.eveningBlueHour)} />
         <ForecastView forecast={weather.eveningGoldenHour} />
       </Section>
 
@@ -391,12 +424,30 @@ function ConditionsView({
   );
 }
 
-function WindowRow({ kind, label, window }: { kind: 'gold' | 'blue'; label: string; window: TimeWindow }) {
+function WindowRow({
+  kind,
+  label,
+  window,
+  active = false,
+}: {
+  kind: 'gold' | 'blue';
+  label: string;
+  window: TimeWindow;
+  /** The window is happening now: outlined and marked "teraz". */
+  active?: boolean;
+}) {
   const accent = kind === 'gold' ? colors.gold : colors.blue;
   return (
-    <View style={[styles.windowRow, { backgroundColor: kind === 'gold' ? colors.goldSoft : colors.blueSoft }]}>
+    <View
+      style={[
+        styles.windowRow,
+        { backgroundColor: kind === 'gold' ? colors.goldSoft : colors.blueSoft },
+        active && { borderWidth: 1, borderColor: accent },
+      ]}
+    >
       <View style={[styles.dot, { backgroundColor: accent }]} />
       <Text style={styles.windowLabel}>{label}</Text>
+      {active && <Text style={[styles.nowTag, { color: accent }]}>teraz</Text>}
       <Text style={[styles.windowValue, { color: accent }]}>{formatWindow(window)}</Text>
     </View>
   );
@@ -515,6 +566,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
   },
   dot: { width: 8, height: 8, borderRadius: 4 },
+  nowTag: { fontSize: 11, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5 },
   windowLabel: { color: colors.text, fontSize: 14, flex: 1 },
   windowValue: { fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
   clockRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md },

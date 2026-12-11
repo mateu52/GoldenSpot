@@ -1,6 +1,7 @@
 import * as ImagePicker from 'expo-image-picker';
 
 import type { LocalImage } from '../api/client';
+import { parseExif, type PhotoExif } from './exif';
 
 // Mirrors ImageStorageService on the API (10 MB, JPG/PNG/WEBP).
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -15,7 +16,7 @@ const EXTENSION_MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image
 const PICKER_OPTIONS: ImagePicker.ImagePickerOptions = {
   mediaTypes: ['images'],
   quality: 0.8, // keeps phone photos well under the 10 MB limit
-  exif: false,
+  exif: true, // camera settings and capture time for the add-spot form (utils/exif.ts)
   // iOS: hand HEIC photos over as JPEG, which the API accepts.
   preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
 };
@@ -26,6 +27,8 @@ export type PhotoSource = 'camera' | 'library';
 export interface PickedPhoto extends LocalImage {
   width: number;
   height: number;
+  /** Usable EXIF metadata, if the photo has any (screenshots and web picks usually don't). */
+  exif?: PhotoExif;
 }
 
 /** `photo` when one was picked, `error` (Polish) when it can't be used; both empty when cancelled. */
@@ -50,6 +53,7 @@ function toPickedPhoto(asset: ImagePicker.ImagePickerAsset): PickResult {
       mimeType: EXTENSION_MIME[extension],
       width: asset.width,
       height: asset.height,
+      exif: parseExif(asset.exif),
     },
   };
 }

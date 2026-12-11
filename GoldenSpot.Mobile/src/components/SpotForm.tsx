@@ -6,7 +6,9 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { PhotoSpotRequest, PhotoSpotResponse, TimeOfDay } from '../api/types';
 import type { Coordinates } from '../hooks/useUserLocation';
 import { colors, radius, spacing } from '../theme';
+import { formatCameraSettings, type PhotoExif } from '../utils/exif';
 import { timeOfDayLabels } from '../utils/format';
+import { classifyTimeOfDay } from '../utils/sun';
 import LocationPickerMap from './LocationPickerMap';
 import { Button, Section, TagChip, TextField, type IconName } from './ui';
 
@@ -128,6 +130,10 @@ export function useSpotForm({ initial = EMPTY_SPOT_FORM, onError }: { initial?: 
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
   // Off while a finger is on the mini-map, so panning the map doesn't scroll the form.
   const [scrollEnabled, setScrollEnabled] = useState(true);
+  // EXIF of the picked photo; `exifFilled` is the camera-settings text we put in (so a later photo may
+  // replace it, but never what the user typed).
+  const [photoExif, setPhotoExif] = useState<PhotoExif | undefined>(undefined);
+  const [exifFilled, setExifFilled] = useState<string | null>(null);
 
   const set = <K extends keyof SpotFormState>(key: K, value: SpotFormState[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -177,6 +183,28 @@ export function useSpotForm({ initial = EMPTY_SPOT_FORM, onError }: { initial?: 
     setForm(EMPTY_SPOT_FORM);
     setFieldErrors({});
     setGpsAccuracy(null);
+    setPhotoExif(undefined);
+    setExifFilled(null);
+  };
+
+  /**
+   * A photo was picked (or removed: undefined). Fills "Ustawienia aparatu" from its EXIF when the field
+   * is empty or still holds text from the previous photo; the time-of-day hint is computed on render.
+   */
+  const applyPhotoExif = (exif: PhotoExif | undefined) => {
+    setPhotoExif(exif);
+    const text = formatCameraSettings(exif).slice(0, MAX_CAMERA);
+    const current = form.cameraSettings.trim();
+    const ours = exifFilled !== null && current === exifFilled;
+    if (text && (!current || ours)) {
+      setForm((prev) => ({ ...prev, cameraSettings: text }));
+      setFieldErrors((prev) => ({ ...prev, cameraSettings: undefined }));
+      setExifFilled(text);
+    } else if (!text && ours) {
+      // The new photo has no settings: drop the old photo's ones rather than leave them wrong.
+      setForm((prev) => ({ ...prev, cameraSettings: '' }));
+      setExifFilled(null);
+    }
   };
 
   return {
@@ -192,8 +220,21 @@ export function useSpotForm({ initial = EMPTY_SPOT_FORM, onError }: { initial?: 
     fillFromGps,
     validateForm,
     reset,
+    photoExif,
+    exifFilled,
+    applyPhotoExif,
   };
 }
+
+/** Polish phrase for the time-of-day hint: "w trakcie wieczornej złotej godziny". */
+const TIME_HINT: Partial<Record<TimeOfDay, string>> = {
+  Sunrise: 'około wschodu słońca',
+  GoldenHourMorning: 'w trakcie porannej złotej godziny',
+  GoldenHourEvening: 'w trakcie wieczornej złotej godziny',
+  Sunset: 'około zachodu słońca',
+  BlueHour: 'w trakcie niebieskiej godziny',
+  Night: 'w nocy',
+};
 
 export type SpotFormController = ReturnType<typeof useSpotForm>;
 
@@ -207,7 +248,8 @@ export function SpotFormFields({
   disabled: boolean;
   photoSection?: ReactNode;
 }) {
-  const { form, set, fieldErrors, locating, gpsAccuracy, setFromMap, fillFromGps, setScrollEnabled } = controller;
+  const { form, set, fieldErrors, locating, gpsAccuracy, setFromMap, fillFromGps, setScrollEnabled, photoExif, exifFilled } =
+    controller;
   const tagPreview = parseTags(form.tags);
 
   const pinLatitude = parseCoordinate(form.latitude);
@@ -216,6 +258,19 @@ export function SpotFormFields({
     Math.abs(pinLatitude) <= 90 && Math.abs(pinLongitude) <= 180
       ? { latitude: pinLatitude, longitude: pinLongitude }
       : null; // NaN fails both comparisons
+
+  // Shown while the camera settings field still holds exactly what EXIF put there.
+  const showExifNote = exifFilled !== null && form.cameraSettings.trim() === exifFilled;
+  // Suggest a time of day from the capture time and the sun at the spot, only while none is chosen.
+  let timeSuggestion: { value: TimeOfDay; text: string } | null = null;
+  if (!form.bestTimeOfDay && photoExif?.takenAt && pinCoordinate) {
+    const value = classifyTimeOfDay(photoExif.takenAt, pinCoordinate.latitude, pinCoordinate.longitude);
+    const phrase = value ? TIME_HINT[value] : undefined;
+    if (value && phrase) {
+      const clock = photoExif.takenAt.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+      timeSuggestion = { value, text: `Zdjęcie zrobiono o ${clock}, ${phrase}.` };
+    }
+  }
 
   return (
     <>
@@ -249,6 +304,14 @@ export function SpotFormFields({
           error={fieldErrors.cameraSettings}
           editable={!disabled}
         />
+        {showExifNote && (
+          <View style={styles.exifNote}>
+            <Ionicons name="aperture-outline" size={14} color={colors.gold} />
+            <Text style={styles.exifText}>
+              Uzupełniono z danych EXIF zdjęcia{photoExif?.camera ? ` (${photoExif.camera})` : ''}. Możesz to zmienić.
+            </Text>
+          </View>
+        )}
       </Section>
 
       {photoSection}
@@ -276,6 +339,23 @@ export function SpotFormFields({
             );
           })}
         </View>
+        {timeSuggestion && (
+          <View style={styles.suggestion}>
+            <Ionicons name="time-outline" size={16} color={colors.gold} />
+            <Text style={styles.suggestionText}>
+              {timeSuggestion.text} Ustawić „{timeOfDayLabels[timeSuggestion.value]}”?
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => set('bestTimeOfDay', timeSuggestion!.value)}
+              disabled={disabled}
+              hitSlop={8}
+              style={({ pressed }) => [styles.suggestionButton, pressed && { opacity: 0.7 }]}
+            >
+              <Text style={styles.suggestionButtonText}>Ustaw</Text>
+            </Pressable>
+          </View>
+        )}
         {fieldErrors.bestTimeOfDay && <Text style={styles.fieldError}>{fieldErrors.bestTimeOfDay}</Text>}
       </Section>
 
@@ -369,4 +449,19 @@ const styles = StyleSheet.create({
   hint: { color: colors.textFaint, fontSize: 12, marginTop: -spacing.xs },
   coordsRow: { flexDirection: 'row', gap: spacing.md },
   coord: { flex: 1 },
+  exifNote: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs + 2, marginTop: -spacing.xs },
+  exifText: { color: colors.textMuted, fontSize: 12, flexShrink: 1 },
+  suggestion: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.sm + 2,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.gold,
+    backgroundColor: colors.goldSoft,
+  },
+  suggestionText: { color: colors.text, fontSize: 13, flex: 1 },
+  suggestionButton: { paddingHorizontal: spacing.md, paddingVertical: spacing.xs + 2, borderRadius: radius.sm, backgroundColor: colors.gold },
+  suggestionButtonText: { color: colors.background, fontWeight: '800', fontSize: 13 },
 });

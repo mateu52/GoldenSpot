@@ -6,6 +6,7 @@ import AddSpotScreen from '../screens/AddSpotScreen';
 import AdminUsersScreen from '../screens/AdminUsersScreen';
 import ChangePasswordScreen from '../screens/ChangePasswordScreen';
 import EditSpotScreen from '../screens/EditSpotScreen';
+import LightPlannerScreen from '../screens/LightPlannerScreen';
 import EditUsernameScreen from '../screens/EditUsernameScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import SpotDetailsScreen from '../screens/SpotDetailsScreen';
@@ -46,6 +47,7 @@ function SpotsStack() {
       />
       <SpotsStackNav.Screen name="UserProfile" component={UserProfileScreen} options={userProfileOptions} />
       <SpotsStackNav.Screen name="EditSpot" component={EditSpotScreen} options={{ title: 'Edytuj spot' }} />
+      <SpotsStackNav.Screen name="LightPlanner" component={LightPlannerScreen} options={{ title: 'Planer światła' }} />
     </SpotsStackNav.Navigator>
   );
 }
@@ -61,6 +63,7 @@ function ProfileStack() {
       />
       <ProfileStackNav.Screen name="UserProfile" component={UserProfileScreen} options={userProfileOptions} />
       <ProfileStackNav.Screen name="EditSpot" component={EditSpotScreen} options={{ title: 'Edytuj spot' }} />
+      <ProfileStackNav.Screen name="LightPlanner" component={LightPlannerScreen} options={{ title: 'Planer światła' }} />
       <ProfileStackNav.Screen name="EditUsername" component={EditUsernameScreen} options={{ title: 'Zmień nick' }} />
       <ProfileStackNav.Screen name="ChangePassword" component={ChangePasswordScreen} options={{ title: 'Zmień hasło' }} />
       <ProfileStackNav.Screen

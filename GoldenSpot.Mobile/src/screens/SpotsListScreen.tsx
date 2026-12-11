@@ -156,6 +156,7 @@ export default function SpotsListScreen({ navigation, route }: SpotsStackScreenP
           resultsKey={resultsKey}
           radiusKm={query.radiusKm ?? null}
           filtered={filtered}
+          onOpenPlanner={(center) => navigation.navigate('LightPlanner', center)}
         />
       ) : (
         <FlatList

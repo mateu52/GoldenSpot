@@ -62,7 +62,11 @@ function AddSpotForm({ navigation }: Pick<RootTabScreenProps<'AddSpotTab'>, 'nav
     setError(null);
     const picked = await pickPhoto(source);
     if (picked.error) setError(picked.error);
-    else if (picked.photo) setPhoto(picked.photo);
+    else if (picked.photo) {
+      setPhoto(picked.photo);
+      // Camera settings (and a time-of-day hint) from the photo's EXIF; nothing happens without EXIF.
+      spotForm.applyPhotoExif(picked.photo.exif);
+    }
   };
 
   const submit = async () => {
@@ -117,7 +121,10 @@ function AddSpotForm({ navigation }: Pick<RootTabScreenProps<'AddSpotTab'>, 'nav
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Usuń zdjęcie"
-            onPress={() => setPhoto(null)}
+            onPress={() => {
+              setPhoto(null);
+              spotForm.applyPhotoExif(undefined);
+            }}
             disabled={submitting}
             hitSlop={8}
             style={({ pressed }) => [styles.photoRemove, pressed && { opacity: 0.8 }]}

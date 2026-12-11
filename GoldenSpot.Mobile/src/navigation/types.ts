@@ -8,6 +8,8 @@ import type { PhotoSpotResponse } from '../api/types';
 export type SpotDetailsParams = { spotId: number; spot?: PhotoSpotResponse };
 /** `username` (if known) is used as the title before the profile loads. */
 export type UserProfileParams = { userId: number; username?: string };
+/** Starting point and optional spot context (title, photo for the light mood preview) of the Light planner. */
+export type LightPlannerParams = { latitude?: number; longitude?: number; title?: string; imageUrl?: string } | undefined;
 /** The spot as currently shown; the form starts from it. */
 export type EditSpotParams = { spot: PhotoSpotResponse };
 
@@ -19,6 +21,7 @@ export type SharedStackParamList = {
   SpotDetails: SpotDetailsParams;
   UserProfile: UserProfileParams;
   EditSpot: EditSpotParams;
+  LightPlanner: LightPlannerParams;
 };
 
 export type SpotsStackParamList = {
@@ -27,6 +30,7 @@ export type SpotsStackParamList = {
   SpotDetails: SpotDetailsParams;
   UserProfile: UserProfileParams;
   EditSpot: EditSpotParams;
+  LightPlanner: LightPlannerParams;
 };
 
 export type ProfileStackParamList = {
@@ -35,6 +39,7 @@ export type ProfileStackParamList = {
   SpotDetails: SpotDetailsParams;
   UserProfile: UserProfileParams;
   EditSpot: EditSpotParams;
+  LightPlanner: LightPlannerParams;
   EditUsername: undefined;
   ChangePassword: undefined;
   /** Admin panel: user accounts (only reachable for admins). */
@@ -66,5 +71,6 @@ export type SharedScreenProps<T extends keyof SharedStackParamList> = CompositeS
 export type SpotDetailsScreenProps = SharedScreenProps<'SpotDetails'>;
 export type UserProfileScreenProps = SharedScreenProps<'UserProfile'>;
 export type EditSpotScreenProps = SharedScreenProps<'EditSpot'>;
+export type LightPlannerScreenProps = SharedScreenProps<'LightPlanner'>;
 
 export type RootTabScreenProps<T extends keyof RootTabParamList> = BottomTabScreenProps<RootTabParamList, T>;
