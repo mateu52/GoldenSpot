@@ -2,6 +2,7 @@ using GoldenSpot.Api.Data;
 using GoldenSpot.Api.DTOs;
 using GoldenSpot.Api.Entities;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace GoldenSpot.Api.Services;
 
@@ -16,6 +17,12 @@ public interface IPhotoSpotService
 {
     /// <summary>Spots matching the filters (text, tag, time of day, radius), newest or nearest first.</summary>
     Task<List<PhotoSpotResponse>> GetAllAsync(PhotoSpotQuery query, CancellationToken ct);
+    /// <summary>Spots the user liked, most recently liked first.</summary>
+    Task<List<PhotoSpotResponse>> GetLikedAsync(int userId, CancellationToken ct);
+
+    /// <summary>Likes the spot or takes the like back. Null when the spot doesn't exist.</summary>
+    Task<LikeResponse?> ToggleLikeAsync(int spotId, int userId, CancellationToken ct);
+
     /// <summary>Tags used by at least one spot, most used first.</summary>
     Task<List<TagCountResponse>> GetPopularTagsAsync(int limit, CancellationToken ct);
     Task<PhotoSpotResponse?> GetByIdAsync(int id, CancellationToken ct);
@@ -41,7 +48,11 @@ public record SpotImageResult(
     ImageUploadError ImageError = ImageUploadError.None,
     PhotoSpotResponse? Spot = null);
 
-public class PhotoSpotService(AppDbContext db, IImageStorageService imageStorage, IAdminAccess admins) : IPhotoSpotService
+public class PhotoSpotService(
+    AppDbContext db,
+    IImageStorageService imageStorage,
+    IAdminAccess admins,
+    ICurrentUser currentUser) : IPhotoSpotService
 {
     public async Task<List<PhotoSpotResponse>> GetAllAsync(PhotoSpotQuery query, CancellationToken ct)
     {
@@ -77,7 +88,7 @@ public class PhotoSpotService(AppDbContext db, IImageStorageService imageStorage
 
         var results = await spots
             .OrderByDescending(s => s.CreatedAt)
-            .Select(ToResponse(admins.NormalizedEmails))
+            .Select(Projection)
             .ToListAsync(ct);
 
         if (query is not { Lat: { } lat, Lon: { } lon })
@@ -90,6 +101,56 @@ public class PhotoSpotService(AppDbContext db, IImageStorageService imageStorage
         if (query.Sort == SpotSort.Nearest)
             withDistance = withDistance.OrderBy(s => s.DistanceKm).ThenByDescending(s => s.CreatedAt);
         return withDistance.ToList();
+    }
+
+    public Task<List<PhotoSpotResponse>> GetLikedAsync(int userId, CancellationToken ct) =>
+        db.SpotLikes.AsNoTracking()
+            .Where(l => l.UserId == userId)
+            .OrderByDescending(l => l.CreatedAt)
+            .Select(l => l.PhotoSpot)
+            .Select(Projection)
+            .ToListAsync(ct);
+
+    public async Task<LikeResponse?> ToggleLikeAsync(int spotId, int userId, CancellationToken ct)
+    {
+        if (!await db.PhotoSpots.AnyAsync(s => s.Id == spotId, ct))
+            return null;
+
+        var existing = await db.SpotLikes.FirstOrDefaultAsync(l => l.UserId == userId && l.PhotoSpotId == spotId, ct);
+        if (existing is not null)
+        {
+            db.SpotLikes.Remove(existing);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // A parallel request (double tap) removed it first: the result is the same.
+            }
+        }
+        else
+        {
+            var like = new SpotLike { UserId = userId, PhotoSpotId = spotId };
+            db.SpotLikes.Add(like);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+            {
+                // A parallel request (double tap) added it first: it is liked either way.
+                db.Entry(like).State = EntityState.Detached;
+            }
+            catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation })
+            {
+                return null; // the spot was deleted meanwhile
+            }
+        }
+
+        var count = await db.SpotLikes.CountAsync(l => l.PhotoSpotId == spotId, ct);
+        var liked = await db.SpotLikes.AnyAsync(l => l.PhotoSpotId == spotId && l.UserId == userId, ct);
+        return new LikeResponse(count, liked);
     }
 
     public Task<List<TagCountResponse>> GetPopularTagsAsync(int limit, CancellationToken ct) =>
@@ -115,13 +176,13 @@ public class PhotoSpotService(AppDbContext db, IImageStorageService imageStorage
         db.PhotoSpots.AsNoTracking()
             .Where(s => s.UserId == userId)
             .OrderByDescending(s => s.CreatedAt)
-            .Select(ToResponse(admins.NormalizedEmails))
+            .Select(Projection)
             .ToListAsync(ct);
 
     public Task<PhotoSpotResponse?> GetByIdAsync(int id, CancellationToken ct) =>
         db.PhotoSpots.AsNoTracking()
             .Where(s => s.Id == id)
-            .Select(ToResponse(admins.NormalizedEmails))
+            .Select(Projection)
             .FirstOrDefaultAsync(ct);
 
     public async Task<PhotoSpotResponse> CreateAsync(PhotoSpotRequest request, int userId, CancellationToken ct)
@@ -256,12 +317,17 @@ public class PhotoSpotService(AppDbContext db, IImageStorageService imageStorage
         return tag.Length > 50 ? tag[..50] : tag;
     }
 
+    /// <summary>The projection for the current request (admin list and caller for IsLikedByMe).</summary>
+    private System.Linq.Expressions.Expression<Func<PhotoSpot, PhotoSpotResponse>> Projection =>
+        ToResponse(admins.NormalizedEmails, currentUser.UserId);
+
     /// <summary>
     /// Projection used by every read. <paramref name="adminEmails"/> (lower-case) is turned into SQL, so the
-    /// author's e-mail is compared in the database and never loaded.
+    /// author's e-mail is compared in the database and never loaded. Counts and IsLikedByMe are subqueries;
+    /// <paramref name="callerId"/> is null for guests.
     /// </summary>
     private static System.Linq.Expressions.Expression<Func<PhotoSpot, PhotoSpotResponse>> ToResponse(
-        IReadOnlyList<string> adminEmails) =>
+        IReadOnlyList<string> adminEmails, int? callerId) =>
         s => new PhotoSpotResponse(
             s.Id,
             s.Title,
@@ -276,5 +342,8 @@ public class PhotoSpotService(AppDbContext db, IImageStorageService imageStorage
             s.User.Username,
             adminEmails.Contains(s.User.Email),
             s.Tags.OrderBy(t => t.Name).Select(t => t.Name).ToList(),
+            s.Likes.Count,
+            s.Comments.Count,
+            callerId != null && s.Likes.Any(l => l.UserId == callerId),
             null); // DistanceKm: filled in by GetAllAsync when the caller sent lat/lon
 }

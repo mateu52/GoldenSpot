@@ -1,14 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
 import { getErrorMessage, profileApi, spotsApi } from '../api/client';
 import type { PhotoSpotResponse, ProfileResponse } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import SpotRow from '../components/SpotRow';
 import { AdminBadge, Avatar, ProfileStatsGrid } from '../components/ProfileParts';
-import { Button, CenteredMessage, ErrorBox } from '../components/ui';
+import { Button, CenteredMessage, ErrorBox, type IconName } from '../components/ui';
 import { API_BASE_URL } from '../config';
 import type { ProfileStackScreenProps } from '../navigation/types';
 import { colors, radius, spacing } from '../theme';
@@ -16,6 +16,13 @@ import { formatDayLong } from '../utils/format';
 import AuthScreen from './AuthScreen';
 
 type Props = ProfileStackScreenProps<'ProfileHome'>;
+
+type SpotsTab = 'mine' | 'liked';
+
+const SPOT_TABS: { value: SpotsTab; label: string; icon: IconName }[] = [
+  { value: 'mine', label: 'Moje spoty', icon: 'camera-outline' },
+  { value: 'liked', label: 'Polubione', icon: 'heart-outline' },
+];
 
 export default function ProfileScreen(props: Props) {
   const { session, restoring } = useAuth();
@@ -35,6 +42,8 @@ function ProfileHome({ navigation, route }: Props) {
   const { session, logout } = useAuth();
   const [profile, setProfile] = useState<ProfileResponse | null>(null);
   const [spots, setSpots] = useState<PhotoSpotResponse[] | null>(null);
+  const [liked, setLiked] = useState<PhotoSpotResponse[] | null>(null);
+  const [tab, setTab] = useState<SpotsTab>('mine');
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -44,10 +53,11 @@ function ProfileHome({ navigation, route }: Props) {
   const load = useCallback(async () => {
     const id = ++loadId.current;
     try {
-      const [p, s] = await Promise.all([profileApi.get(), spotsApi.mine()]);
+      const [p, s, l] = await Promise.all([profileApi.get(), spotsApi.mine(), spotsApi.liked()]);
       if (id !== loadId.current) return;
       setProfile(p);
       setSpots(s);
+      setLiked(l);
       setError(null);
     } catch (e) {
       // A 401 logs out globally (AuthContext); anything else is shown with a retry button.
@@ -55,7 +65,8 @@ function ProfileHome({ navigation, route }: Props) {
     }
   }, []);
 
-  // Reload whenever the screen comes into view: after adding a spot, changing a photo or the username.
+  // Reload whenever the screen comes into view: after adding a spot, changing a photo or the username,
+  // liking a spot elsewhere.
   useFocusEffect(
     useCallback(() => {
       load();
@@ -142,7 +153,27 @@ function ProfileHome({ navigation, route }: Props) {
         />
       )}
 
-      <Text style={styles.sectionTitle}>Moje spoty</Text>
+      <View style={styles.tabs} accessibilityRole="tablist">
+        {SPOT_TABS.map((t) => {
+          const selected = t.value === tab;
+          const count = t.value === 'mine' ? spots?.length : liked?.length;
+          return (
+            <Pressable
+              key={t.value}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              onPress={() => setTab(t.value)}
+              style={({ pressed }) => [styles.tab, selected && styles.tabSelected, pressed && !selected && { opacity: 0.7 }]}
+            >
+              <Ionicons name={t.icon} size={15} color={selected ? colors.background : colors.textMuted} />
+              <Text style={[styles.tabText, selected && styles.tabTextSelected]}>
+                {t.label}
+                {count !== undefined ? ` (${count})` : ''}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 
@@ -155,7 +186,7 @@ function ProfileHome({ navigation, route }: Props) {
 
   return (
     <FlatList
-      data={spots ?? []}
+      data={(tab === 'mine' ? spots : liked) ?? []}
       keyExtractor={(s) => String(s.id)}
       renderItem={({ item }) => (
         <SpotRow spot={item} onPress={() => navigation.navigate('SpotDetails', { spotId: item.id, spot: item })} />
@@ -163,7 +194,22 @@ function ProfileHome({ navigation, route }: Props) {
       ItemSeparatorComponent={() => <View style={{ height: spacing.sm }} />}
       ListHeaderComponent={header}
       ListEmptyComponent={
-        spots ? (
+        tab === 'liked' ? (
+          liked ? (
+            <CenteredMessage
+              icon="heart-outline"
+              title="Nie polubiłeś jeszcze żadnego spotu"
+              message="Stuknij serduszko przy spocie, a znajdziesz go tutaj."
+              action={
+                <Button
+                  title="Przeglądaj spoty"
+                  icon="aperture-outline"
+                  onPress={() => navigation.navigate('SpotsTab', { screen: 'SpotsList' })}
+                />
+              }
+            />
+          ) : undefined
+        ) : spots ? (
           <CenteredMessage
             icon="camera-outline"
             title="Nie dodałeś jeszcze żadnego spotu"
@@ -200,7 +246,27 @@ const styles = StyleSheet.create({
   errorBlock: { gap: spacing.sm },
   actions: { flexDirection: 'row', gap: spacing.md },
   action: { flex: 1 },
-  sectionTitle: { color: colors.text, fontSize: 18, fontWeight: '700', marginTop: spacing.md },
+  tabs: {
+    flexDirection: 'row',
+    marginTop: spacing.md,
+    padding: 3,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  tab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.pill,
+  },
+  tabSelected: { backgroundColor: colors.gold },
+  tabText: { color: colors.textMuted, fontSize: 14, fontWeight: '600' },
+  tabTextSelected: { color: colors.background, fontWeight: '700' },
   footerBlock: { marginTop: spacing.xl, gap: spacing.sm },
   footer: { color: colors.textFaint, fontSize: 11, textAlign: 'center' },
 });

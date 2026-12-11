@@ -1,11 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { getErrorMessage, imageSource, spotsApi } from '../api/client';
 import type { ConditionsResponse, GoldenHourWeatherResponse, PhotoSpotResponse, TimeWindow } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import LikeButton from '../components/LikeButton';
 import { AdminBadge } from '../components/ProfileParts';
+import SpotComments, { type SpotCommentsHandle } from '../components/SpotComments';
 import { Button, ErrorBox, Section, TagChip } from '../components/ui';
 import { refreshSpotsList } from '../navigation/refreshSpotsList';
 import type { SpotDetailsScreenProps } from '../navigation/types';
@@ -35,6 +37,7 @@ export default function SpotDetailsScreen({ route, navigation }: SpotDetailsScre
   const [photoUploading, setPhotoUploading] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const commentsRef = useRef<SpotCommentsHandle>(null);
   const [manageError, setManageError] = useState<string | null>(null);
 
   // EditSpotScreen returns here with the saved spot in the params (popTo with merge).
@@ -101,7 +104,7 @@ export default function SpotDetailsScreen({ route, navigation }: SpotDetailsScre
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await Promise.all([loadSpot(), loadConditions()]);
+    await Promise.all([loadSpot(), loadConditions(), commentsRef.current?.reload()]);
     setRefreshing(false);
   };
 
@@ -157,140 +160,150 @@ export default function SpotDetailsScreen({ route, navigation }: SpotDetailsScre
   };
 
   return (
-    <ScrollView
-      contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.gold} colors={[colors.gold]} />}
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 0}
     >
-      <View>
-        {image ? (
-          <Image source={image} style={styles.hero} />
-        ) : (
-          <View style={[styles.hero, styles.heroPlaceholder]}>
-            <Ionicons name="image-outline" size={44} color={colors.textFaint} />
-          </View>
-        )}
-        {photoUploading && (
-          <View style={[styles.hero, styles.heroOverlay]}>
-            <ActivityIndicator color={colors.gold} size="large" />
-            <Text style={styles.body}>Wysyłanie zdjęcia…</Text>
-          </View>
-        )}
-      </View>
-
-      {canChangePhoto && (
-        <View style={styles.photoActions}>
-          {photoError && <ErrorBox message={photoError} />}
-          <View style={styles.photoButtons}>
-            <Button
-              title={image ? 'Nowe zdjęcie' : 'Zrób zdjęcie'}
-              icon="camera"
-              variant="outline"
-              onPress={() => changePhoto('camera')}
-              disabled={photoUploading}
-              style={styles.photoButton}
-            />
-            <Button
-              title={image ? 'Zmień z galerii' : 'Dodaj z galerii'}
-              icon="images-outline"
-              variant="outline"
-              onPress={() => changePhoto('library')}
-              disabled={photoUploading}
-              style={styles.photoButton}
-            />
-          </View>
-          {session.userId !== spot.authorId && <Text style={styles.faint}>Zmieniasz zdjęcie jako administrator.</Text>}
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.gold} colors={[colors.gold]} />}
+      >
+        <View>
+          {image ? (
+            <Image source={image} style={styles.hero} />
+          ) : (
+            <View style={[styles.hero, styles.heroPlaceholder]}>
+              <Ionicons name="image-outline" size={44} color={colors.textFaint} />
+            </View>
+          )}
+          {photoUploading && (
+            <View style={[styles.hero, styles.heroOverlay]}>
+              <ActivityIndicator color={colors.gold} size="large" />
+              <Text style={styles.body}>Wysyłanie zdjęcia…</Text>
+            </View>
+          )}
         </View>
-      )}
 
-      <View style={styles.titleBlock}>
-        <Text style={styles.title}>{spot.title}</Text>
-        <Pressable
-          onPress={openAuthor}
-          hitSlop={8}
-          accessibilityRole="link"
-          accessibilityLabel={isOwnSpot ? 'Twój profil' : `Profil użytkownika ${spot.authorUsername}`}
-          style={({ pressed }) => [styles.author, pressed && { opacity: 0.7 }]}
-        >
-          <Ionicons name="person-circle-outline" size={18} color={colors.gold} />
-          <Text style={styles.authorText}>
-            @{spot.authorUsername}
-            {isOwnSpot && <Text style={styles.authorYou}> (Ty)</Text>}
+        {canChangePhoto && (
+          <View style={styles.photoActions}>
+            {photoError && <ErrorBox message={photoError} />}
+            <View style={styles.photoButtons}>
+              <Button
+                title={image ? 'Nowe zdjęcie' : 'Zrób zdjęcie'}
+                icon="camera"
+                variant="outline"
+                onPress={() => changePhoto('camera')}
+                disabled={photoUploading}
+                style={styles.photoButton}
+              />
+              <Button
+                title={image ? 'Zmień z galerii' : 'Dodaj z galerii'}
+                icon="images-outline"
+                variant="outline"
+                onPress={() => changePhoto('library')}
+                disabled={photoUploading}
+                style={styles.photoButton}
+              />
+            </View>
+            {session.userId !== spot.authorId && <Text style={styles.faint}>Zmieniasz zdjęcie jako administrator.</Text>}
+          </View>
+        )}
+
+        <View style={styles.titleBlock}>
+          <Text style={styles.title}>{spot.title}</Text>
+          <Pressable
+            onPress={openAuthor}
+            hitSlop={8}
+            accessibilityRole="link"
+            accessibilityLabel={isOwnSpot ? 'Twój profil' : `Profil użytkownika ${spot.authorUsername}`}
+            style={({ pressed }) => [styles.author, pressed && { opacity: 0.7 }]}
+          >
+            <Ionicons name="person-circle-outline" size={18} color={colors.gold} />
+            <Text style={styles.authorText}>
+              @{spot.authorUsername}
+              {isOwnSpot && <Text style={styles.authorYou}> (Ty)</Text>}
+            </Text>
+            <Ionicons name="chevron-forward" size={14} color={colors.gold} />
+            {spot.authorIsAdmin && <AdminBadge />}
+          </Pressable>
+          <Text style={styles.meta}>
+            {spot.latitude.toFixed(4)}, {spot.longitude.toFixed(4)}
           </Text>
-          <Ionicons name="chevron-forward" size={14} color={colors.gold} />
-          {spot.authorIsAdmin && <AdminBadge />}
-        </Pressable>
-        <Text style={styles.meta}>
-          {spot.latitude.toFixed(4)}, {spot.longitude.toFixed(4)}
-        </Text>
-        {spot.tags.length > 0 && (
-          <View style={styles.tags}>
-            {spot.tags.map((tag) => (
-              <TagChip key={tag} label={tag} />
-            ))}
-          </View>
-        )}
-      </View>
-
-      {spot.description && (
-        <Section title="Opis" icon="document-text-outline">
-          <Text style={styles.body}>{spot.description}</Text>
-        </Section>
-      )}
-
-      <Section title="Ustawienia aparatu" icon="camera-outline">
-        <Text style={styles.body}>{spot.cameraSettings || 'Autor nie podał ustawień.'}</Text>
-        <View style={styles.inlineRow}>
-          <Ionicons name="time-outline" size={14} color={colors.gold} />
-          <Text style={styles.muted}>Najlepsza pora: {timeOfDayLabels[spot.bestTimeOfDay]}</Text>
+          <LikeButton spot={spot} large />
+          {spot.tags.length > 0 && (
+            <View style={styles.tags}>
+              {spot.tags.map((tag) => (
+                <TagChip key={tag} label={tag} />
+              ))}
+            </View>
+          )}
         </View>
-      </Section>
 
-      {canManage && (
-        <Section title="Zarządzanie" icon="construct-outline">
-          {manageError && <ErrorBox message={manageError} />}
-          <View style={styles.photoButtons}>
-            <Button
-              title="Edytuj"
-              icon="create-outline"
-              variant="outline"
-              onPress={() => navigation.push('EditSpot', { spot })}
-              disabled={deleting || photoUploading}
-              style={styles.photoButton}
-            />
-            <Button
-              title="Usuń"
-              icon="trash-outline"
-              variant="danger"
-              onPress={confirmDelete}
-              loading={deleting}
-              disabled={photoUploading}
-              style={styles.photoButton}
-            />
+        {spot.description && (
+          <Section title="Opis" icon="document-text-outline">
+            <Text style={styles.body}>{spot.description}</Text>
+          </Section>
+        )}
+
+        <Section title="Ustawienia aparatu" icon="camera-outline">
+          <Text style={styles.body}>{spot.cameraSettings || 'Autor nie podał ustawień.'}</Text>
+          <View style={styles.inlineRow}>
+            <Ionicons name="time-outline" size={14} color={colors.gold} />
+            <Text style={styles.muted}>Najlepsza pora: {timeOfDayLabels[spot.bestTimeOfDay]}</Text>
           </View>
-          {!isOwnSpot && <Text style={styles.faint}>Działasz jako administrator.</Text>}
         </Section>
-      )}
 
-      <View style={styles.dayToggle}>
-        {(['today', 'tomorrow'] as const).map((d) => {
-          const active = d === day;
-          return (
-            <Pressable
-              key={d}
-              onPress={() => setDay(d)}
-              disabled={d === 'tomorrow' && !todayAtSpot}
-              style={[styles.dayOption, active && styles.dayOptionActive]}
-            >
-              <Text style={[styles.dayOptionText, active && styles.dayOptionTextActive]}>
-                {d === 'today' ? 'Dziś' : 'Jutro'}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+        {canManage && (
+          <Section title="Zarządzanie" icon="construct-outline">
+            {manageError && <ErrorBox message={manageError} />}
+            <View style={styles.photoButtons}>
+              <Button
+                title="Edytuj"
+                icon="create-outline"
+                variant="outline"
+                onPress={() => navigation.push('EditSpot', { spot })}
+                disabled={deleting || photoUploading}
+                style={styles.photoButton}
+              />
+              <Button
+                title="Usuń"
+                icon="trash-outline"
+                variant="danger"
+                onPress={confirmDelete}
+                loading={deleting}
+                disabled={photoUploading}
+                style={styles.photoButton}
+              />
+            </View>
+            {!isOwnSpot && <Text style={styles.faint}>Działasz jako administrator.</Text>}
+          </Section>
+        )}
 
-      <ConditionsView conditions={conditions} loading={conditionsLoading} error={conditionsError} onRetry={loadConditions} />
-    </ScrollView>
+        <View style={styles.dayToggle}>
+          {(['today', 'tomorrow'] as const).map((d) => {
+            const active = d === day;
+            return (
+              <Pressable
+                key={d}
+                onPress={() => setDay(d)}
+                disabled={d === 'tomorrow' && !todayAtSpot}
+                style={[styles.dayOption, active && styles.dayOptionActive]}
+              >
+                <Text style={[styles.dayOptionText, active && styles.dayOptionTextActive]}>
+                  {d === 'today' ? 'Dziś' : 'Jutro'}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <ConditionsView conditions={conditions} loading={conditionsLoading} error={conditionsError} onRetry={loadConditions} />
+
+        <SpotComments ref={commentsRef} spotId={spot.id} />
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 

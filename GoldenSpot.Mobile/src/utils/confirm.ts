@@ -14,3 +14,21 @@ export function confirmDestructive(title: string, message: string, confirmText: 
     { text: confirmText, style: 'destructive', onPress: onConfirm },
   ]);
 }
+
+/** Like confirmDestructive, for a non-destructive choice (e.g. "go to the login screen?"). */
+export function confirmAction(title: string, message: string, confirmText: string, onConfirm: () => void) {
+  if (Platform.OS === 'web') {
+    if (window.confirm(`${title}\n\n${message}`)) onConfirm();
+    return;
+  }
+  Alert.alert(title, message, [
+    { text: 'Anuluj', style: 'cancel' },
+    { text: confirmText, onPress: onConfirm },
+  ]);
+}
+
+/** A plain message (works on web too, where Alert.alert does nothing). */
+export function notify(title: string, message: string) {
+  if (Platform.OS === 'web') window.alert(`${title}\n\n${message}`);
+  else Alert.alert(title, message);
+}

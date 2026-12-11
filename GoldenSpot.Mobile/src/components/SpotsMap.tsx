@@ -4,6 +4,7 @@ import { ActivityIndicator, Alert, Image, Platform, Pressable, StyleSheet, Text,
 import MapView, { Circle, Marker } from 'react-native-maps';
 
 import { imageSource } from '../api/client';
+import LikeButton from './LikeButton';
 import type { PhotoSpotResponse } from '../api/types';
 import { locateOnce, type Coordinates } from '../hooks/useUserLocation';
 import { colors, radius, spacing } from '../theme';
@@ -185,9 +186,12 @@ function SpotPreviewCard({
             </>
           )}
         </View>
-        <Text style={styles.cardAuthor} numberOfLines={1}>
-          @{spot.authorUsername}
-        </Text>
+        <View style={styles.cardRow}>
+          <Text style={[styles.cardAuthor, { flexShrink: 1 }]} numberOfLines={1}>
+            @{spot.authorUsername}
+          </Text>
+          <LikeButton spot={spot} />
+        </View>
         <View style={styles.cardAction}>
           <Text style={styles.cardActionText}>Zobacz szczegóły</Text>
           <Ionicons name="chevron-forward" size={14} color={colors.gold} />
@@ -211,7 +215,7 @@ const shadow = Platform.select({
   default: { elevation: 6 },
 });
 
-const CARD_HEIGHT = 112;
+const CARD_HEIGHT = 124;
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },

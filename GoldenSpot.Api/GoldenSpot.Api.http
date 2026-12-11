@@ -153,3 +153,25 @@ Authorization: Bearer {{token}}
 ### Admin: delete a regular user with their spots and photos (400 for yourself or another admin)
 DELETE {{GoldenSpot.Api_HostAddress}}/api/admin/users/123
 Authorization: Bearer {{token}}
+
+### Like a spot / take the like back (toggle; returns likesCount and isLikedByMe)
+POST {{GoldenSpot.Api_HostAddress}}/api/spots/7/like
+Authorization: Bearer {{token}}
+
+### Spots I liked, most recently liked first
+GET {{GoldenSpot.Api_HostAddress}}/api/spots/liked
+Authorization: Bearer {{token}}
+
+### Comments under a spot, oldest first (public; canDelete is for the caller)
+GET {{GoldenSpot.Api_HostAddress}}/api/spots/7/comments
+
+### Add a comment (1-500 characters)
+POST {{GoldenSpot.Api_HostAddress}}/api/spots/7/comments
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "content": "Świetne miejsce o świcie!" }
+
+### Delete a comment (its author, the spot's author or an admin; 403 otherwise)
+DELETE {{GoldenSpot.Api_HostAddress}}/api/spots/7/comments/1
+Authorization: Bearer {{token}}

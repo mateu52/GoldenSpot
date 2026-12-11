@@ -17,4 +17,6 @@ public class User
     public static string NewSecurityStamp() => Guid.NewGuid().ToString("N");
 
     public ICollection<PhotoSpot> PhotoSpots { get; set; } = new List<PhotoSpot>();
+    public ICollection<SpotLike> Likes { get; set; } = new List<SpotLike>();
+    public ICollection<SpotComment> Comments { get; set; } = new List<SpotComment>();
 }

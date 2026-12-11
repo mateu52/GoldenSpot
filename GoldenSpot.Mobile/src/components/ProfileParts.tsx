@@ -6,11 +6,19 @@ import { colors, radius, spacing } from '../theme';
 import { formatDayLong, timeOfDayLabels } from '../utils/format';
 import type { IconName } from './ui';
 
-/** Gold circle with the username's first letter (own profile and public profiles). */
-export function Avatar({ username }: { username: string }) {
+/** Gold circle with the username's first letter (profiles; `size` e.g. 32 for comments). */
+export function Avatar({ username, size = 88 }: { username: string; size?: number }) {
+  const small = size !== 88;
   return (
-    <View style={styles.avatar}>
-      <Text style={styles.avatarText}>{username.slice(0, 1).toUpperCase()}</Text>
+    <View
+      style={[
+        styles.avatar,
+        small && { width: size, height: size, borderRadius: size / 2, borderWidth: 1, marginTop: 0, alignSelf: 'auto' },
+      ]}
+    >
+      <Text style={[styles.avatarText, small && { fontSize: Math.round(size * 0.42) }]}>
+        {username.slice(0, 1).toUpperCase()}
+      </Text>
     </View>
   );
 }

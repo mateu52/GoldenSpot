@@ -71,6 +71,55 @@ namespace GoldenSpot.Api.Migrations
                     b.ToTable("PhotoSpots");
                 });
 
+            modelBuilder.Entity("GoldenSpot.Api.Entities.SpotComment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("PhotoSpotId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("PhotoSpotId", "CreatedAt");
+
+                    b.ToTable("SpotComments");
+                });
+
+            modelBuilder.Entity("GoldenSpot.Api.Entities.SpotLike", b =>
+                {
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PhotoSpotId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId", "PhotoSpotId");
+
+                    b.HasIndex("PhotoSpotId");
+
+                    b.ToTable("SpotLikes");
+                });
+
             modelBuilder.Entity("GoldenSpot.Api.Entities.Tag", b =>
                 {
                     b.Property<int>("Id")
@@ -161,6 +210,44 @@ namespace GoldenSpot.Api.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("GoldenSpot.Api.Entities.SpotComment", b =>
+                {
+                    b.HasOne("GoldenSpot.Api.Entities.PhotoSpot", "PhotoSpot")
+                        .WithMany("Comments")
+                        .HasForeignKey("PhotoSpotId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("GoldenSpot.Api.Entities.User", "User")
+                        .WithMany("Comments")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("PhotoSpot");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("GoldenSpot.Api.Entities.SpotLike", b =>
+                {
+                    b.HasOne("GoldenSpot.Api.Entities.PhotoSpot", "PhotoSpot")
+                        .WithMany("Likes")
+                        .HasForeignKey("PhotoSpotId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("GoldenSpot.Api.Entities.User", "User")
+                        .WithMany("Likes")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("PhotoSpot");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("PhotoSpotTag", b =>
                 {
                     b.HasOne("GoldenSpot.Api.Entities.PhotoSpot", null)
@@ -176,8 +263,19 @@ namespace GoldenSpot.Api.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("GoldenSpot.Api.Entities.PhotoSpot", b =>
+                {
+                    b.Navigation("Comments");
+
+                    b.Navigation("Likes");
+                });
+
             modelBuilder.Entity("GoldenSpot.Api.Entities.User", b =>
                 {
+                    b.Navigation("Comments");
+
+                    b.Navigation("Likes");
+
                     b.Navigation("PhotoSpots");
                 });
 #pragma warning restore 612, 618

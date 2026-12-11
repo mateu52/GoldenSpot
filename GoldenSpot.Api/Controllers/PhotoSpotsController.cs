@@ -33,6 +33,28 @@ public class PhotoSpotsController(
     public async Task<ActionResult<List<PhotoSpotResponse>>> GetMine(CancellationToken ct) =>
         Ok(await spotService.GetByAuthorAsync(User.GetUserId(), ct));
 
+    /// <summary>Spots the logged-in user liked, most recently liked first (the "Polubione" list in the profile).</summary>
+    [Authorize]
+    [HttpGet("liked")]
+    [ProducesResponseType<List<PhotoSpotResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<List<PhotoSpotResponse>>> GetLiked(CancellationToken ct) =>
+        Ok(await spotService.GetLikedAsync(User.GetUserId(), ct));
+
+    /// <summary>Likes the spot, or takes the like back if the caller already liked it.</summary>
+    [Authorize]
+    [HttpPost("{id:int}/like")]
+    [ProducesResponseType<LikeResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<LikeResponse>> ToggleLike(int id, CancellationToken ct)
+    {
+        var result = await spotService.ToggleLikeAsync(id, User.GetUserId(), ct);
+        return result is null
+            ? Problem("Nie znaleziono spotu.", statusCode: StatusCodes.Status404NotFound)
+            : Ok(result);
+    }
+
     [HttpGet("{id:int}")]
     [ProducesResponseType<PhotoSpotResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

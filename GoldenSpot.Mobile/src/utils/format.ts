@@ -83,3 +83,11 @@ export function spotsLabel(n: number): string {
   const lastTwo = n % 100;
   return last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14) ? `${n} spoty` : `${n} spotów`;
 }
+
+/** "11 gru 2026, 18:05" (comments), in the phone's time zone. */
+export function formatDateTimeShort(iso: IsoDateTime): string {
+  const d = new Date(iso);
+  const day = d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' });
+  const time = d.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+  return `${day}, ${time}`;
+}

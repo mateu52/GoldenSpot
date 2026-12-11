@@ -16,4 +16,6 @@ public class PhotoSpot
     public User User { get; set; } = null!;
 
     public ICollection<Tag> Tags { get; set; } = new List<Tag>();
+    public ICollection<SpotLike> Likes { get; set; } = new List<SpotLike>();
+    public ICollection<SpotComment> Comments { get; set; } = new List<SpotComment>();
 }

@@ -6,9 +6,11 @@ import type {
   AdminUserResponse,
   AuthResponse,
   ChangePasswordRequest,
+  CommentResponse,
   ConditionsResponse,
   ImageUploadResponse,
   IsoDate,
+  LikeResponse,
   LoginRequest,
   PhotoSpotQuery,
   PhotoSpotRequest,
@@ -180,6 +182,10 @@ export const spotsApi = {
   get: (id: number) => http.get<PhotoSpotResponse>(`/api/spots/${id}`).then((r) => r.data),
   /** Spots added by the logged-in user, newest first. */
   mine: () => http.get<PhotoSpotResponse[]>('/api/spots/mine').then((r) => r.data),
+  /** Spots the logged-in user liked, most recently liked first. */
+  liked: () => http.get<PhotoSpotResponse[]>('/api/spots/liked').then((r) => r.data),
+  /** Likes the spot, or takes the like back; returns the new state. */
+  toggleLike: (id: number) => http.post<LikeResponse>(`/api/spots/${id}/like`).then((r) => r.data),
   create: (body: PhotoSpotRequest) =>
     http.post<PhotoSpotResponse>('/api/spots', body).then((r) => r.data),
   update: (id: number, body: PhotoSpotRequest) =>
@@ -219,6 +225,16 @@ export const adminApi = {
   users: (q?: string) =>
     http.get<AdminUserResponse[]>('/api/admin/users', { params: q ? { q } : undefined }).then((r) => r.data),
   deleteUser: (id: number) => http.delete(`/api/admin/users/${id}`).then(() => undefined),
+};
+
+/** Comments under a spot: reading is public, adding/deleting needs a login. */
+export const commentsApi = {
+  /** Oldest first. */
+  list: (spotId: number) => http.get<CommentResponse[]>(`/api/spots/${spotId}/comments`).then((r) => r.data),
+  add: (spotId: number, content: string) =>
+    http.post<CommentResponse>(`/api/spots/${spotId}/comments`, { content }).then((r) => r.data),
+  remove: (spotId: number, commentId: number) =>
+    http.delete(`/api/spots/${spotId}/comments/${commentId}`).then(() => undefined),
 };
 
 export const tagsApi = {

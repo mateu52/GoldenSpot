@@ -4,6 +4,7 @@ import { ActivityIndicator, FlatList, Image, Pressable, RefreshControl, StyleShe
 
 import { getErrorMessage, imageSource, spotsApi } from '../api/client';
 import type { PhotoSpotQuery, PhotoSpotResponse } from '../api/types';
+import LikeButton, { CommentCount } from '../components/LikeButton';
 import SpotFilters, { EMPTY_FILTERS, hasAnyFilter, type SpotFiltersState } from '../components/SpotFilters';
 import SpotsMap from '../components/SpotsMap';
 import { Button, CenteredMessage, TagChip, type IconName } from '../components/ui';
@@ -252,6 +253,10 @@ function SpotCard({
             ))}
           </View>
         )}
+        <View style={styles.socialRow}>
+          <LikeButton spot={spot} />
+          <CommentCount count={spot.commentsCount} />
+        </View>
         <Button title="Sprawdź Złotą Godzinę" icon="partly-sunny-outline" variant="outline" onPress={onOpen} />
       </View>
     </Pressable>
@@ -317,6 +322,7 @@ const styles = StyleSheet.create({
   cardBody: { padding: spacing.lg, gap: spacing.sm },
   title: { color: colors.text, fontSize: 19, fontWeight: '700' },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  socialRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
   meta: { color: colors.textMuted, fontSize: 12 },
   description: { color: colors.textMuted, fontSize: 14, lineHeight: 20 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs + 2, marginBottom: spacing.xs },

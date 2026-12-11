@@ -4,6 +4,7 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { imageSource } from '../api/client';
 import type { PhotoSpotResponse } from '../api/types';
+import { useLikes } from '../likes/LikesContext';
 import { colors, radius, spacing } from '../theme';
 import { timeOfDayLabels } from '../utils/format';
 
@@ -12,6 +13,7 @@ export default function SpotRow({ spot, onPress }: { spot: PhotoSpotResponse; on
   const [imageFailed, setImageFailed] = useState(false);
   const image = imageSource(spot.imageUrl);
   const showImage = !!image && !imageFailed;
+  const { liked, count: likes } = useLikes().get(spot);
 
   return (
     <Pressable
@@ -34,6 +36,10 @@ export default function SpotRow({ spot, onPress }: { spot: PhotoSpotResponse; on
         <View style={styles.metaRow}>
           <Ionicons name="sunny-outline" size={12} color={colors.gold} />
           <Text style={styles.meta}>{timeOfDayLabels[spot.bestTimeOfDay]}</Text>
+          <Ionicons name={liked ? 'heart' : 'heart-outline'} size={12} color={liked ? colors.gold : colors.textMuted} style={styles.gap} />
+          <Text style={styles.meta}>{likes}</Text>
+          <Ionicons name="chatbubble-outline" size={12} color={colors.textMuted} style={styles.gap} />
+          <Text style={styles.meta}>{spot.commentsCount}</Text>
         </View>
         {spot.tags.length > 0 && (
           <Text style={styles.tags} numberOfLines={1}>
@@ -62,5 +68,6 @@ const styles = StyleSheet.create({
   title: { color: colors.text, fontSize: 16, fontWeight: '700' },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   meta: { color: colors.textMuted, fontSize: 13 },
+  gap: { marginLeft: spacing.sm },
   tags: { color: colors.textFaint, fontSize: 12 },
 });

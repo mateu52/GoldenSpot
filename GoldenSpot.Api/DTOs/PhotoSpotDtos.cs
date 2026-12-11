@@ -29,6 +29,9 @@ public record PhotoSpotResponse(
     string AuthorUsername,
     bool AuthorIsAdmin, // the author is an admin right now (Admin:Emails); the e-mail itself is never returned
     List<string> Tags,
+    int LikesCount,
+    int CommentsCount,
+    bool IsLikedByMe, // false for guests
     // Kilometres from the lat/lon given to GET /api/spots (rounded to 0.01); null everywhere else.
     double? DistanceKm = null);
 
@@ -77,6 +80,9 @@ public class PhotoSpotQuery : IValidatableObject
             yield return new ValidationResult("Sortowanie od najbliższych wymaga współrzędnych lat i lon.", [nameof(Sort)]);
     }
 }
+
+/// <summary>Result of <c>POST /api/spots/{id}/like</c> (toggles the caller's like).</summary>
+public record LikeResponse(int LikesCount, bool IsLikedByMe);
 
 /// <summary>A row of <c>GET /api/tags/popular</c>.</summary>
 public record TagCountResponse(string Name, int SpotsCount);

@@ -124,6 +124,10 @@ export interface PhotoSpotResponse {
   /** The author is an admin right now (Admin:Emails on the server). */
   authorIsAdmin: boolean;
   tags: string[];
+  likesCount: number;
+  commentsCount: number;
+  /** false for guests. */
+  isLikedByMe: boolean;
   /** Kilometres from the lat/lon sent to GET /api/spots; null/absent everywhere else. */
   distanceKm?: number | null;
 }
@@ -227,4 +231,26 @@ export interface AdminUserResponse {
   createdAt: IsoDateTime;
   spotsCount: number;
   isAdmin: boolean;
+}
+
+// ---- likes and comments ----
+/** Result of POST /api/spots/{id}/like (toggles the caller's like). */
+export interface LikeResponse {
+  likesCount: number;
+  isLikedByMe: boolean;
+}
+
+/** DTOs/CommentDtos.cs. `canDelete`: own comment, comment under own spot, or admin. */
+export interface CommentResponse {
+  id: number;
+  content: string;
+  createdAt: IsoDateTime;
+  authorId: number;
+  authorUsername: string;
+  authorIsAdmin: boolean;
+  canDelete: boolean;
+}
+
+export interface CommentRequest {
+  content: string;
 }
