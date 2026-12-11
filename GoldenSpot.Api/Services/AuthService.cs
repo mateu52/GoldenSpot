@@ -16,6 +16,9 @@ public interface IAuthService
 {
     Task<(AuthResponse? Response, RegisterError Error)> RegisterAsync(RegisterRequest request, CancellationToken ct);
     Task<AuthResponse?> LoginAsync(LoginRequest request, CancellationToken ct);
+
+    /// <summary>The user with this id, or null if the account no longer exists.</summary>
+    Task<UserResponse?> GetCurrentUserAsync(int userId, CancellationToken ct);
 }
 
 public class AuthService(AppDbContext db, ITokenService tokenService) : IAuthService
@@ -65,6 +68,12 @@ public class AuthService(AppDbContext db, ITokenService tokenService) : IAuthSer
             return null;
 
         return ToResponse(user);
+    }
+
+    public async Task<UserResponse?> GetCurrentUserAsync(int userId, CancellationToken ct)
+    {
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId, ct);
+        return user is null ? null : new UserResponse(user.Id, user.Username, user.Email, tokenService.IsAdmin(user));
     }
 
     private AuthResponse ToResponse(User user)

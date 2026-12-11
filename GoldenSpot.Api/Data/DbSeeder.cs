@@ -7,6 +7,8 @@ namespace GoldenSpot.Api.Data;
 /// Development-only sample data: the "explorer" user and 10 real photo spots in Poland.
 /// Runs from Program.cs on every Development start:
 /// <list type="bullet">
+/// <item>explorer's password comes from the <c>Seed:ExplorerPassword</c> setting (appsettings.Development.json,
+/// not in Git). Without it, a missing explorer account and its spots are not created,</item>
 /// <item>explorer's seed spots (matched by title) with an empty ImageUrl get their photo,</item>
 /// <item>while the PhotoSpots table has fewer than <see cref="MinSpotCount"/> rows, missing seed spots
 /// are added (the user and tags are reused, spots already present are skipped),</item>
@@ -19,8 +21,6 @@ public static class DbSeeder
     public const int MinSpotCount = 10;
     public const string ExplorerEmail = "explorer@goldenspot.pl";
     public const string ExplorerUsername = "explorer";
-    /// <summary>Development password for the seeded account (log in with it in the app or Scalar).</summary>
-    public const string ExplorerPassword = "Explorer123!";
 
     private record SeedSpot(
         string Title,
@@ -112,13 +112,15 @@ public static class DbSeeder
     ];
 
     public static async Task SeedAsync(
-        AppDbContext db, ILogger logger, string webRootPath, HttpClient http, CancellationToken ct = default)
+        AppDbContext db, ILogger logger, string? explorerPassword, string webRootPath, HttpClient http,
+        CancellationToken ct = default)
     {
-        await AddSpotsAndPhotoUrlsAsync(db, logger, ct);
+        await AddSpotsAndPhotoUrlsAsync(db, logger, explorerPassword, ct);
         await StoreSeedPhotosLocallyAsync(db, logger, webRootPath, http, ct);
     }
 
-    private static async Task AddSpotsAndPhotoUrlsAsync(AppDbContext db, ILogger logger, CancellationToken ct)
+    private static async Task AddSpotsAndPhotoUrlsAsync(
+        AppDbContext db, ILogger logger, string? explorerPassword, CancellationToken ct)
     {
         var explorer = await db.Users.FirstOrDefaultAsync(
             u => u.Email == ExplorerEmail || u.Username.ToLower() == ExplorerUsername, ct);
@@ -142,13 +144,19 @@ public static class DbSeeder
         // New spots only while the database is (almost) empty.
         var spotCount = await db.PhotoSpots.CountAsync(ct);
         var added = 0;
-        if (spotCount < MinSpotCount)
+        if (spotCount < MinSpotCount && explorer is null && string.IsNullOrWhiteSpace(explorerPassword))
+        {
+            logger.LogWarning(
+                "Seed: '{Username}' and the sample spots were not created because Seed:ExplorerPassword is not set " +
+                "(see appsettings.Development.example.json)", ExplorerUsername);
+        }
+        else if (spotCount < MinSpotCount)
         {
             explorer ??= db.Users.Add(new User
             {
                 Email = ExplorerEmail,
                 Username = ExplorerUsername,
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword(ExplorerPassword),
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword(explorerPassword),
             }).Entity;
             var tagNames = Spots.SelectMany(s => s.Tags).Distinct().ToList();
             var tags = await db.Tags.Where(t => tagNames.Contains(t.Name)).ToDictionaryAsync(t => t.Name, ct);
@@ -163,8 +171,8 @@ public static class DbSeeder
 
         await db.SaveChangesAsync(ct);
         logger.LogInformation(
-            "Seed: added {Added} spots and filled {Images} missing photos for '{Username}' (password: {Password})",
-            added, imagesFilled, ExplorerUsername, ExplorerPassword);
+            "Seed: added {Added} spots and filled {Images} missing photos for '{Username}' (password: Seed:ExplorerPassword)",
+            added, imagesFilled, ExplorerUsername);
     }
 
     /// <summary>

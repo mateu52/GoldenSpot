@@ -21,6 +21,10 @@ Content-Type: application/json
   "password": "Passw0rd!"
 }
 
+### Current user (auth): checks the token and returns a fresh isAdmin; 401 if the token is invalid/expired
+GET {{GoldenSpot.Api_HostAddress}}/api/auth/me
+Authorization: Bearer {{token}}
+
 ### List spots (optional filters: tag, bestTimeOfDay)
 GET {{GoldenSpot.Api_HostAddress}}/api/spots?tag=mountains&bestTimeOfDay=Sunrise
 Accept: application/json

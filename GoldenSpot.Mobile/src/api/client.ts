@@ -13,6 +13,7 @@ import type {
   PhotoSpotResponse,
   ProblemDetails,
   RegisterRequest,
+  UserResponse,
 } from './types';
 
 export const http = axios.create({
@@ -34,6 +35,45 @@ http.interceptors.request.use((config) => {
   }
   return config;
 });
+
+// Called when the API rejects our token (401), so AuthContext can log out instead of the UI
+// carrying on as if logged in. Registered by AuthProvider.
+let onUnauthorized: ((rejectedToken: string) => void) | null = null;
+
+/** `handler` gets the token the rejected request carried, so a newer session isn't logged out by an old request. */
+export function setUnauthorizedHandler(handler: ((rejectedToken: string) => void) | null) {
+  onUnauthorized = handler;
+}
+
+/** Login/register answer 401/409 for bad input, which says nothing about the stored session. */
+const AUTH_FORM_PATHS = ['/api/auth/login', '/api/auth/register'];
+
+http.interceptors.response.use(undefined, (error: unknown) => {
+  if (axios.isAxiosError(error) && error.response?.status === 401) {
+    const header = error.config?.headers?.Authorization;
+    const sentToken = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : null;
+    const url = error.config?.url ?? '';
+    if (sentToken && !AUTH_FORM_PATHS.some((p) => url.startsWith(p))) onUnauthorized?.(sentToken);
+  }
+  return Promise.reject(error); // the screen still gets the error and leaves its loading state
+});
+
+/** Field names the auth forms know, as they come back (camelCase) from `getFieldErrors`. */
+export type FieldErrors = Partial<Record<string, string>>;
+
+/** Validation errors per field from a 400/409 ValidationProblemDetails; keys are lower-camel-cased ("Email" -> "email"). */
+export function getFieldErrors(error: unknown): FieldErrors {
+  if (!axios.isAxiosError(error)) return {};
+  const errors = (error.response?.data as ProblemDetails | undefined)?.errors;
+  if (!errors) return {};
+  const result: FieldErrors = {};
+  for (const [key, messages] of Object.entries(errors)) {
+    if (!messages?.length) continue;
+    const field = key.charAt(0).toLowerCase() + key.slice(1);
+    result[field] = messages.join('\n');
+  }
+  return result;
+}
 
 /** Turns an axios error (incl. ASP.NET ProblemDetails) into a user-facing Polish message. */
 export function getErrorMessage(error: unknown): string {
@@ -62,6 +102,8 @@ export const authApi = {
     http.post<AuthResponse>('/api/auth/login', body).then((r) => r.data),
   register: (body: RegisterRequest) =>
     http.post<AuthResponse>('/api/auth/register', body).then((r) => r.data),
+  /** Checks the stored token (401 if it no longer works) and returns a fresh `isAdmin`. */
+  me: () => http.get<UserResponse>('/api/auth/me').then((r) => r.data),
 };
 
 /** A local photo (camera/gallery) to upload, as returned by expo-image-picker. */

@@ -1,10 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import axios from 'axios';
 import * as Location from 'expo-location';
 import { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -121,7 +119,7 @@ function validate(form: FormState): { errors: FieldErrors; request?: PhotoSpotRe
 }
 
 export default function AddSpotScreen({ navigation }: RootTabScreenProps<'AddSpotTab'>) {
-  const { session, restoring } = useAuth();
+  const { session, restoring, sessionExpired } = useAuth();
 
   if (restoring) {
     return (
@@ -135,8 +133,12 @@ export default function AddSpotScreen({ navigation }: RootTabScreenProps<'AddSpo
     return (
       <CenteredMessage
         icon="lock-closed-outline"
-        title="Zaloguj się, aby dodać spot"
-        message="Dodawanie miejsc jest dostępne tylko dla zalogowanych użytkowników. Zaloguj się lub załóż konto w zakładce Profil."
+        title={sessionExpired ? 'Sesja wygasła' : 'Zaloguj się, aby dodać spot'}
+        message={
+          sessionExpired
+            ? 'Zaloguj się ponownie w zakładce Profil, aby dodać spot.'
+            : 'Dodawanie miejsc jest dostępne tylko dla zalogowanych użytkowników. Zaloguj się lub załóż konto w zakładce Profil.'
+        }
         action={
           <Button
             title="Przejdź do profilu"
@@ -152,7 +154,6 @@ export default function AddSpotScreen({ navigation }: RootTabScreenProps<'AddSpo
 }
 
 function AddSpotForm({ navigation }: Pick<RootTabScreenProps<'AddSpotTab'>, 'navigation'>) {
-  const { logout } = useAuth();
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [error, setError] = useState<string | null>(null);
@@ -251,11 +252,7 @@ function AddSpotForm({ navigation }: Pick<RootTabScreenProps<'AddSpotTab'>, 'nav
       // Back to the root of the Spots stack and force a reload so the new spot shows up at once.
       navigation.navigate('SpotsTab', { screen: 'SpotsList', params: { refreshAt: Date.now() }, pop: true });
     } catch (e) {
-      if (axios.isAxiosError(e) && e.response?.status === 401) {
-        Alert.alert('Sesja wygasła', 'Zaloguj się ponownie w zakładce Profil, aby dodać spot.');
-        await logout();
-        return;
-      }
+      // A 401 logs out globally (AuthContext), which swaps this form for the "log in" message.
       const message = getErrorMessage(e);
       setError(uploading ? `Nie udało się wysłać zdjęcia: ${message}` : message);
     } finally {

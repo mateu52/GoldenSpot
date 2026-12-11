@@ -44,6 +44,14 @@ export interface AuthResponse {
   isAdmin?: boolean;
 }
 
+/** GET /api/auth/me: the current user, with `isAdmin` computed by the server now. */
+export interface UserResponse {
+  userId: number;
+  username: string;
+  email: string;
+  isAdmin: boolean;
+}
+
 // ---- DTOs/PhotoSpotDtos.cs ----
 /** Response of POST /api/spots/upload-image; `imageUrl` is relative ("/uploads/{guid}.jpg"). */
 export interface ImageUploadResponse {

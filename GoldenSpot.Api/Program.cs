@@ -53,6 +53,30 @@ builder.Services
             NameClaimType = "unique_name",
             RoleClaimType = "role",
         };
+        // A 401 with a Polish ProblemDetails body instead of an empty one, so the app can show it as-is.
+        options.Events = new JwtBearerEvents
+        {
+            OnChallenge = async context =>
+            {
+                context.HandleResponse();
+                var hadToken = context.Request.Headers.Authorization.Count > 0;
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                context.Response.Headers.WWWAuthenticate = "Bearer";
+                var problems = context.HttpContext.RequestServices.GetRequiredService<IProblemDetailsService>();
+                await problems.WriteAsync(new ProblemDetailsContext
+                {
+                    HttpContext = context.HttpContext,
+                    ProblemDetails =
+                    {
+                        Status = StatusCodes.Status401Unauthorized,
+                        Title = "Unauthorized",
+                        Detail = hadToken
+                            ? "Sesja wygasła lub jest nieprawidłowa. Zaloguj się ponownie."
+                            : "Musisz być zalogowany.",
+                    },
+                });
+            },
+        };
     });
 builder.Services.AddAuthorization();
 
@@ -114,7 +138,8 @@ if (app.Environment.IsDevelopment())
         // Wikimedia asks automated clients for a descriptive User-Agent.
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("GoldenSpotDevSeeder/1.0 (development sample data)");
-        await DbSeeder.SeedAsync(db, seedLogger, app.Environment.WebRootPath, http);
+        await DbSeeder.SeedAsync(
+            db, seedLogger, app.Configuration["Seed:ExplorerPassword"], app.Environment.WebRootPath, http);
     }
     catch (Exception ex)
     {

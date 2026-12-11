@@ -486,3 +486,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Local API secrets (JWT key, DB password, seed password, admin e-mails); template: appsettings.Development.example.json
+GoldenSpot.Api/appsettings.Development.json
