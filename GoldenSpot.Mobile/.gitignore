@@ -39,3 +39,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# local config (templates: app.example.json, src/config.example.ts; created by `npm install`)
+/app.json
+/src/config.ts

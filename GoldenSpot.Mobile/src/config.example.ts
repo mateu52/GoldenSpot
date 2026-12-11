@@ -1,6 +1,9 @@
 import { Platform } from 'react-native';
 
 /**
+ * Template of src/config.ts, which is local (gitignored). `npm install` copies this file to
+ * src/config.ts when it is missing (scripts/ensure-local-config.js); then edit your copy.
+ *
  * Where is the GoldenSpot.Api running?
  *
  *  - 'emulator' – Android emulator reaches the host's localhost via 10.0.2.2;
@@ -12,8 +15,8 @@ import { Platform } from 'react-native';
  *
  * EXPO_PUBLIC_API_URL (e.g. in GoldenSpot.Mobile/.env.local) overrides both, without code edits.
  */
-const API_TARGET = 'device';
-const DEV_MACHINE_LAN_IP = '192.168.0.235';
+const API_TARGET: 'emulator' | 'device' = 'emulator';
+const DEV_MACHINE_LAN_IP = '192.168.0.100'; // your computer's Wi-Fi IPv4 address
 const API_PORT = 5109;
 
 function resolveApiBaseUrl(): string {
