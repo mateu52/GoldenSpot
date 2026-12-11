@@ -120,7 +120,7 @@ Content-Type: image/jpeg
 < ./photo.jpg
 --GoldenSpotBoundary--
 
-### Update spot (auth, owner only; tags replace the existing list)
+### Update spot (auth, author or admin; tags replace the existing list; a replaced uploaded photo is deleted)
 PUT {{GoldenSpot.Api_HostAddress}}/api/spots/1
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -133,6 +133,14 @@ Content-Type: application/json
   "tags": ["lake"]
 }
 
-### Delete spot (auth, owner only)
+### Delete spot (auth, author or admin; its uploaded photo is deleted from disk)
 DELETE {{GoldenSpot.Api_HostAddress}}/api/spots/1
+Authorization: Bearer {{token}}
+
+### Admin: list users (admin only, Admin:Emails; optional q filters by username or e-mail)
+GET {{GoldenSpot.Api_HostAddress}}/api/admin/users?q=
+Authorization: Bearer {{token}}
+
+### Admin: delete a regular user with their spots and photos (400 for yourself or another admin)
+DELETE {{GoldenSpot.Api_HostAddress}}/api/admin/users/123
 Authorization: Bearer {{token}}

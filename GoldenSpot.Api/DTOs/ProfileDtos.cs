@@ -20,6 +20,7 @@ public record ProfileResponse(
 public record PublicProfileResponse(
     int UserId,
     string Username,
+    bool IsAdmin,
     DateTime CreatedAt,
     ProfileStats Stats,
     List<PhotoSpotResponse> Spots);

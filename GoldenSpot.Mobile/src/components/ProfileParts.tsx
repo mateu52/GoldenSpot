@@ -15,6 +15,17 @@ export function Avatar({ username }: { username: string }) {
   );
 }
 
+/** Gold "Admin" pill (shield icon). `full` says "Administrator" (profile headers). */
+export function AdminBadge({ full = false }: { full?: boolean }) {
+  const label = full ? 'Administrator' : 'Admin';
+  return (
+    <View style={styles.adminBadge} accessibilityLabel="Administrator">
+      <Ionicons name="shield-checkmark" size={full ? 14 : 11} color={colors.gold} />
+      <Text style={[styles.adminBadgeText, full && styles.adminBadgeTextFull]}>{label}</Text>
+    </View>
+  );
+}
+
 /** The five profile statistic tiles. */
 export function ProfileStatsGrid({ stats }: { stats: ProfileStats }) {
   return (
@@ -58,6 +69,20 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
   },
   avatarText: { color: colors.gold, fontSize: 36, fontWeight: '800' },
+  adminBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.gold,
+    backgroundColor: colors.goldSoft,
+  },
+  adminBadgeText: { color: colors.gold, fontSize: 11, fontWeight: '700' },
+  adminBadgeTextFull: { fontSize: 13 },
   stats: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
   stat: {
     flexGrow: 1,

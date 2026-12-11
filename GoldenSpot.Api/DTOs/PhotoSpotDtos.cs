@@ -27,6 +27,7 @@ public record PhotoSpotResponse(
     DateTime CreatedAt,
     int AuthorId,
     string AuthorUsername,
+    bool AuthorIsAdmin, // the author is an admin right now (Admin:Emails); the e-mail itself is never returned
     List<string> Tags);
 
 public record PhotoSpotQuery(string? Tag, TimeOfDay? BestTimeOfDay);

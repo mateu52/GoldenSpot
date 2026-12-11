@@ -36,7 +36,8 @@ public class ProfileService(
     AppDbContext db,
     ITokenService tokenService,
     ISecurityStampValidator stamps,
-    IPhotoSpotService spotService) : IProfileService
+    IPhotoSpotService spotService,
+    IAdminAccess admins) : IProfileService
 {
     public async Task<ProfileResponse?> GetAsync(int userId, CancellationToken ct)
     {
@@ -50,17 +51,18 @@ public class ProfileService(
 
     public async Task<PublicProfileResponse?> GetPublicAsync(int userId, CancellationToken ct)
     {
-        // Only the public columns are read, so private data can't leak into the response by mistake.
+        // Only the public columns are read (the e-mail is compared in SQL), so private data can't leak.
+        var adminEmails = admins.NormalizedEmails;
         var user = await db.Users.AsNoTracking()
             .Where(u => u.Id == userId)
-            .Select(u => new { u.Id, u.Username, u.CreatedAt })
+            .Select(u => new { u.Id, u.Username, u.CreatedAt, IsAdmin = adminEmails.Contains(u.Email) })
             .FirstOrDefaultAsync(ct);
         if (user is null)
             return null;
 
         var stats = await GetStatsAsync(userId, ct);
         var spots = await spotService.GetByAuthorAsync(userId, ct);
-        return new PublicProfileResponse(user.Id, user.Username, user.CreatedAt, stats, spots);
+        return new PublicProfileResponse(user.Id, user.Username, user.IsAdmin, user.CreatedAt, stats, spots);
     }
 
     /// <summary>Statistics of a user's spots, shared by the private and the public profile.</summary>

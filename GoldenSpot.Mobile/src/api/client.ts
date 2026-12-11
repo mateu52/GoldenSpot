@@ -3,6 +3,7 @@ import { Platform, type ImageURISource } from 'react-native';
 
 import { API_BASE_URL, API_TIMEOUT_MS } from '../config';
 import type {
+  AdminUserResponse,
   AuthResponse,
   ChangePasswordRequest,
   ConditionsResponse,
@@ -200,6 +201,16 @@ export const spotsApi = {
     http
       .get<ConditionsResponse>(`/api/spots/${id}/conditions`, { params: date ? { date } : undefined })
       .then((r) => r.data),
+};
+
+/**
+ * Admin panel (403 for non-admins). Deleting refuses your own account and other admins (400 with a
+ * Polish `detail`).
+ */
+export const adminApi = {
+  users: (q?: string) =>
+    http.get<AdminUserResponse[]>('/api/admin/users', { params: q ? { q } : undefined }).then((r) => r.data),
+  deleteUser: (id: number) => http.delete(`/api/admin/users/${id}`).then(() => undefined),
 };
 
 export const conditionsApi = {

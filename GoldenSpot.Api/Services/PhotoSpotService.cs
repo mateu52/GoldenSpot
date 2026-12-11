@@ -19,9 +19,12 @@ public interface IPhotoSpotService
     /// <summary>Spots added by this user, newest first.</summary>
     Task<List<PhotoSpotResponse>> GetByAuthorAsync(int userId, CancellationToken ct);
     Task<PhotoSpotResponse> CreateAsync(PhotoSpotRequest request, int userId, CancellationToken ct);
+    /// <summary>Allowed for the spot's author and for admins. A replaced uploaded photo is deleted if unused.</summary>
     Task<(SpotOperationStatus Status, PhotoSpotResponse? Spot)> UpdateAsync(
-        int id, PhotoSpotRequest request, int userId, CancellationToken ct);
-    Task<SpotOperationStatus> DeleteAsync(int id, int userId, CancellationToken ct);
+        int id, PhotoSpotRequest request, int userId, bool isAdmin, CancellationToken ct);
+
+    /// <summary>Allowed for the spot's author and for admins. Its uploaded photo is deleted if no other spot uses it.</summary>
+    Task<SpotOperationStatus> DeleteAsync(int id, int userId, bool isAdmin, CancellationToken ct);
 
     /// <summary>
     /// Stores <paramref name="file"/> as the spot's new photo. Allowed for the spot's author and for admins.
@@ -35,7 +38,7 @@ public record SpotImageResult(
     ImageUploadError ImageError = ImageUploadError.None,
     PhotoSpotResponse? Spot = null);
 
-public class PhotoSpotService(AppDbContext db, IImageStorageService imageStorage) : IPhotoSpotService
+public class PhotoSpotService(AppDbContext db, IImageStorageService imageStorage, IAdminAccess admins) : IPhotoSpotService
 {
     public async Task<List<PhotoSpotResponse>> GetAllAsync(PhotoSpotQuery query, CancellationToken ct)
     {
@@ -52,7 +55,7 @@ public class PhotoSpotService(AppDbContext db, IImageStorageService imageStorage
 
         return await spots
             .OrderByDescending(s => s.CreatedAt)
-            .Select(ToResponse)
+            .Select(ToResponse(admins.NormalizedEmails))
             .ToListAsync(ct);
     }
 
@@ -60,13 +63,13 @@ public class PhotoSpotService(AppDbContext db, IImageStorageService imageStorage
         db.PhotoSpots.AsNoTracking()
             .Where(s => s.UserId == userId)
             .OrderByDescending(s => s.CreatedAt)
-            .Select(ToResponse)
+            .Select(ToResponse(admins.NormalizedEmails))
             .ToListAsync(ct);
 
     public Task<PhotoSpotResponse?> GetByIdAsync(int id, CancellationToken ct) =>
         db.PhotoSpots.AsNoTracking()
             .Where(s => s.Id == id)
-            .Select(ToResponse)
+            .Select(ToResponse(admins.NormalizedEmails))
             .FirstOrDefaultAsync(ct);
 
     public async Task<PhotoSpotResponse> CreateAsync(PhotoSpotRequest request, int userId, CancellationToken ct)
@@ -82,14 +85,15 @@ public class PhotoSpotService(AppDbContext db, IImageStorageService imageStorage
     }
 
     public async Task<(SpotOperationStatus Status, PhotoSpotResponse? Spot)> UpdateAsync(
-        int id, PhotoSpotRequest request, int userId, CancellationToken ct)
+        int id, PhotoSpotRequest request, int userId, bool isAdmin, CancellationToken ct)
     {
         var spot = await db.PhotoSpots.Include(s => s.Tags).FirstOrDefaultAsync(s => s.Id == id, ct);
         if (spot is null)
             return (SpotOperationStatus.NotFound, null);
-        if (spot.UserId != userId)
+        if (spot.UserId != userId && !isAdmin)
             return (SpotOperationStatus.Forbidden, null);
 
+        var previousImage = spot.ImageUrl;
         Apply(spot, request);
         var tags = await ResolveTagsAsync(request.Tags, ct);
         spot.Tags.Clear();
@@ -97,20 +101,23 @@ public class PhotoSpotService(AppDbContext db, IImageStorageService imageStorage
             spot.Tags.Add(tag);
 
         await db.SaveChangesAsync(ct);
+        if (previousImage != spot.ImageUrl)
+            await DeleteUploadIfUnusedAsync(previousImage, ct);
 
         return (SpotOperationStatus.Success, await GetByIdAsync(spot.Id, ct));
     }
 
-    public async Task<SpotOperationStatus> DeleteAsync(int id, int userId, CancellationToken ct)
+    public async Task<SpotOperationStatus> DeleteAsync(int id, int userId, bool isAdmin, CancellationToken ct)
     {
         var spot = await db.PhotoSpots.FirstOrDefaultAsync(s => s.Id == id, ct);
         if (spot is null)
             return SpotOperationStatus.NotFound;
-        if (spot.UserId != userId)
+        if (spot.UserId != userId && !isAdmin)
             return SpotOperationStatus.Forbidden;
 
         db.PhotoSpots.Remove(spot);
         await db.SaveChangesAsync(ct);
+        await DeleteUploadIfUnusedAsync(spot.ImageUrl, ct);
         return SpotOperationStatus.Success;
     }
 
@@ -141,9 +148,20 @@ public class PhotoSpotService(AppDbContext db, IImageStorageService imageStorage
         }
 
         if (previous != spot.ImageUrl)
-            imageStorage.Delete(previous);
+            await DeleteUploadIfUnusedAsync(previous, CancellationToken.None);
 
         return new(SpotOperationStatus.Success, Spot: await GetByIdAsync(spot.Id, ct));
+    }
+
+    /// <summary>
+    /// Deletes an uploaded photo (<c>/uploads/...</c>) from disk unless another spot still points at it.
+    /// Call after the change is saved. Remote URLs are ignored by <see cref="IImageStorageService.Delete"/>.
+    /// </summary>
+    private async Task DeleteUploadIfUnusedAsync(string? imageUrl, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(imageUrl) || await db.PhotoSpots.AnyAsync(s => s.ImageUrl == imageUrl, ct))
+            return;
+        imageStorage.Delete(imageUrl);
     }
 
     private static void Apply(PhotoSpot spot, PhotoSpotRequest request)
@@ -186,7 +204,12 @@ public class PhotoSpotService(AppDbContext db, IImageStorageService imageStorage
         return tag.Length > 50 ? tag[..50] : tag;
     }
 
-    private static readonly System.Linq.Expressions.Expression<Func<PhotoSpot, PhotoSpotResponse>> ToResponse =
+    /// <summary>
+    /// Projection used by every read. <paramref name="adminEmails"/> (lower-case) is turned into SQL, so the
+    /// author's e-mail is compared in the database and never loaded.
+    /// </summary>
+    private static System.Linq.Expressions.Expression<Func<PhotoSpot, PhotoSpotResponse>> ToResponse(
+        IReadOnlyList<string> adminEmails) =>
         s => new PhotoSpotResponse(
             s.Id,
             s.Title,
@@ -199,5 +222,6 @@ public class PhotoSpotService(AppDbContext db, IImageStorageService imageStorage
             s.CreatedAt,
             s.UserId,
             s.User.Username,
+            adminEmails.Contains(s.User.Email),
             s.Tags.OrderBy(t => t.Name).Select(t => t.Name).ToList());
 }

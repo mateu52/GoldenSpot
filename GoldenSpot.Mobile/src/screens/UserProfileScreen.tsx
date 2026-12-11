@@ -1,10 +1,11 @@
+import { useFocusEffect } from '@react-navigation/native';
 import axios from 'axios';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
 import { getErrorMessage, usersApi } from '../api/client';
 import type { PublicProfileResponse } from '../api/types';
-import { Avatar, ProfileStatsGrid } from '../components/ProfileParts';
+import { AdminBadge, Avatar, ProfileStatsGrid } from '../components/ProfileParts';
 import SpotRow from '../components/SpotRow';
 import { Button, CenteredMessage, ErrorBox } from '../components/ui';
 import type { UserProfileScreenProps } from '../navigation/types';
@@ -37,9 +38,13 @@ export default function UserProfileScreen({ route, navigation }: UserProfileScre
     }
   }, [userId, navigation]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  // Reloads on every focus, so a spot edited or deleted further up the stack is up to date on "back".
+  // The last data stays on screen while it reloads.
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load]),
+  );
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -70,6 +75,7 @@ export default function UserProfileScreen({ route, navigation }: UserProfileScre
     <View style={styles.header}>
       <Avatar username={profile.username} />
       <Text style={styles.username}>@{profile.username}</Text>
+      {profile.isAdmin && <AdminBadge full />}
       <Text style={styles.joined}>Dołączył(a) {formatDayLong(profile.createdAt)}</Text>
       {/* A failed refresh keeps the last data on screen and shows why it couldn't update. */}
       {error && (
@@ -113,7 +119,7 @@ const styles = StyleSheet.create({
   content: { padding: spacing.lg, paddingBottom: spacing.xxl, flexGrow: 1 },
   header: { gap: spacing.md, marginBottom: spacing.md },
   username: { color: colors.text, fontSize: 22, fontWeight: '700', textAlign: 'center' },
-  joined: { color: colors.textFaint, fontSize: 12, textAlign: 'center', marginTop: -spacing.sm },
+  joined: { color: colors.textFaint, fontSize: 12, textAlign: 'center' },
   errorBlock: { gap: spacing.sm, alignSelf: 'stretch' },
   sectionTitle: { color: colors.text, fontSize: 18, fontWeight: '700', marginTop: spacing.md },
   empty: { color: colors.textMuted, fontSize: 14, textAlign: 'center', marginTop: spacing.lg },

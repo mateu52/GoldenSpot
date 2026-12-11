@@ -7,6 +7,7 @@ using GoldenSpot.Api.OpenApi;
 using GoldenSpot.Api.Options;
 using GoldenSpot.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
@@ -93,7 +94,10 @@ builder.Services
             },
         };
     });
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+    options.AddPolicy(AdminRequirement.PolicyName, policy => policy.AddRequirements(new AdminRequirement())));
+builder.Services.AddSingleton<IAdminAccess, AdminAccess>();
+builder.Services.AddSingleton<IAuthorizationHandler, AdminRequirementHandler>();
 
 builder.Services.AddOptions<AdminOptions>()
     .Bind(builder.Configuration.GetSection(AdminOptions.SectionName));
@@ -103,6 +107,7 @@ builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<ISecurityStampValidator, SecurityStampValidator>();
 builder.Services.AddScoped<IProfileService, ProfileService>();
+builder.Services.AddScoped<IAdminUserService, AdminUserService>();
 builder.Services.AddScoped<IPhotoSpotService, PhotoSpotService>();
 builder.Services.AddScoped<ISunAndWeatherService, SunAndWeatherService>();
 builder.Services.AddScoped<IImageStorageService, ImageStorageService>();

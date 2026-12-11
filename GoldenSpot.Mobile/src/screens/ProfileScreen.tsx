@@ -7,7 +7,7 @@ import { getErrorMessage, profileApi, spotsApi } from '../api/client';
 import type { PhotoSpotResponse, ProfileResponse } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import SpotRow from '../components/SpotRow';
-import { Avatar, ProfileStatsGrid } from '../components/ProfileParts';
+import { AdminBadge, Avatar, ProfileStatsGrid } from '../components/ProfileParts';
 import { Button, CenteredMessage, ErrorBox } from '../components/ui';
 import { API_BASE_URL } from '../config';
 import type { ProfileStackScreenProps } from '../navigation/types';
@@ -101,12 +101,7 @@ function ProfileHome({ navigation, route }: Props) {
       <Avatar username={session.username} />
       <Text style={styles.username}>@{session.username}</Text>
       <Text style={styles.email}>{session.email}</Text>
-      {session.isAdmin && (
-        <View style={styles.adminBadge}>
-          <Ionicons name="shield-checkmark" size={14} color={colors.gold} />
-          <Text style={styles.adminText}>Administrator</Text>
-        </View>
-      )}
+      {session.isAdmin && <AdminBadge full />}
       {profile && <Text style={styles.joined}>Dołączył(a) {formatDayLong(profile.createdAt)}</Text>}
 
       {error && (
@@ -138,6 +133,14 @@ function ProfileHome({ navigation, route }: Props) {
           style={styles.action}
         />
       </View>
+      {session.isAdmin && (
+        <Button
+          title="Panel administratora"
+          icon="shield-checkmark-outline"
+          variant="outline"
+          onPress={() => navigation.navigate('AdminUsers')}
+        />
+      )}
 
       <Text style={styles.sectionTitle}>Moje spoty</Text>
     </View>
@@ -193,17 +196,6 @@ const styles = StyleSheet.create({
   noticeText: { color: colors.text, fontSize: 14, flex: 1 },
   username: { color: colors.text, fontSize: 22, fontWeight: '700', textAlign: 'center' },
   email: { color: colors.textMuted, fontSize: 14, textAlign: 'center', marginTop: -spacing.sm },
-  adminBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    alignSelf: 'center',
-    backgroundColor: colors.goldSoft,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-  },
-  adminText: { color: colors.gold, fontSize: 12, fontWeight: '700', letterSpacing: 0.5 },
   joined: { color: colors.textFaint, fontSize: 12, textAlign: 'center' },
   errorBlock: { gap: spacing.sm },
   actions: { flexDirection: 'row', gap: spacing.md },

@@ -20,7 +20,7 @@ public interface ITokenService
     AuthResponse CreateAuthResponse(User user);
 }
 
-public class TokenService(IOptions<JwtOptions> options, IOptions<AdminOptions> adminOptions) : ITokenService
+public class TokenService(IOptions<JwtOptions> options, IAdminAccess admins) : ITokenService
 {
     private readonly JwtOptions _jwt = options.Value;
 
@@ -53,7 +53,7 @@ public class TokenService(IOptions<JwtOptions> options, IOptions<AdminOptions> a
         return (new JwtSecurityTokenHandler().WriteToken(token), expiresAt);
     }
 
-    public bool IsAdmin(User user) => adminOptions.Value.IsAdmin(user.Email);
+    public bool IsAdmin(User user) => admins.IsAdmin(user.Email);
 
     public AuthResponse CreateAuthResponse(User user)
     {

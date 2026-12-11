@@ -1,12 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
-import { CommonActions } from '@react-navigation/native';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { getErrorMessage, imageSource, spotsApi } from '../api/client';
 import type { ConditionsResponse, GoldenHourWeatherResponse, PhotoSpotResponse, TimeWindow } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { AdminBadge } from '../components/ProfileParts';
 import { Button, ErrorBox, Section, TagChip } from '../components/ui';
+import { refreshSpotsList } from '../navigation/refreshSpotsList';
 import type { SpotDetailsScreenProps } from '../navigation/types';
 import { colors, radius, ratingColors, ratingLabels, spacing } from '../theme';
 import { addDays, formatClock, formatDate, formatTimeSpan, formatWindow, timeOfDayLabels } from '../utils/format';
@@ -32,6 +33,15 @@ export default function SpotDetailsScreen({ route, navigation }: SpotDetailsScre
   const { session } = useAuth();
   const [photoUploading, setPhotoUploading] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [manageError, setManageError] = useState<string | null>(null);
+
+  // EditSpotScreen returns here with the saved spot in the params (popTo with merge).
+  const paramSpot = route.params.spot;
+  useEffect(() => {
+    if (paramSpot) setSpot(paramSpot);
+  }, [paramSpot]);
+
 
   const loadSpot = useCallback(async () => {
     try {
@@ -80,13 +90,7 @@ export default function SpotDetailsScreen({ route, navigation }: SpotDetailsScre
     setPhotoUploading(true);
     try {
       setSpot(await spotsApi.replaceImage(spotId, picked.photo));
-      // Make the list (the screen below this one) reload so it shows the new photo too. This screen is
-      // also in the Profile stack, which has no SpotsList (the profile reloads itself on focus).
-      const routes: { name: string; key: string }[] = navigation.getState().routes;
-      const listRoute = routes.find((r) => r.name === 'SpotsList');
-      if (listRoute) {
-        navigation.dispatch({ ...CommonActions.setParams({ refreshAt: Date.now() }), source: listRoute.key });
-      }
+      refreshSpotsList(navigation); // so the list shows the new photo too
     } catch (e) {
       setPhotoError(getErrorMessage(e));
     } finally {
@@ -116,8 +120,35 @@ export default function SpotDetailsScreen({ route, navigation }: SpotDetailsScre
   }
 
   const image = imageSource(spot.imageUrl);
+  // Author or admin: change the photo, edit, delete. The server checks it again (403 otherwise).
   const canChangePhoto = !!session && (session.userId === spot.authorId || session.isAdmin === true);
+  const canManage = canChangePhoto;
   const isOwnSpot = session?.userId === spot.authorId;
+
+  const deleteSpot = async () => {
+    setDeleting(true);
+    setManageError(null);
+    try {
+      await spotsApi.remove(spot.id);
+      refreshSpotsList(navigation);
+      navigation.goBack(); // the screen below (list, profile) reloads on focus or via refreshAt
+    } catch (e) {
+      setManageError(getErrorMessage(e));
+      setDeleting(false);
+    }
+  };
+
+  const confirmDelete = () =>
+    Alert.alert(
+      'Usunąć spot?',
+      isOwnSpot
+        ? `„${spot.title}” zostanie usunięty razem ze zdjęciem. Tej operacji nie da się cofnąć.`
+        : `„${spot.title}” użytkownika @${spot.authorUsername} zostanie usunięty razem ze zdjęciem (jako administrator). Tej operacji nie da się cofnąć.`,
+      [
+        { text: 'Anuluj', style: 'cancel' },
+        { text: 'Usuń', style: 'destructive', onPress: deleteSpot },
+      ],
+    );
 
   // Own nick: the Profile tab (pop: true goes back to ProfileHome if this screen is in that stack).
   // Someone else's: push their public profile, so "back" returns to this spot.
@@ -187,6 +218,7 @@ export default function SpotDetailsScreen({ route, navigation }: SpotDetailsScre
             {isOwnSpot && <Text style={styles.authorYou}> (Ty)</Text>}
           </Text>
           <Ionicons name="chevron-forward" size={14} color={colors.gold} />
+          {spot.authorIsAdmin && <AdminBadge />}
         </Pressable>
         <Text style={styles.meta}>
           {spot.latitude.toFixed(4)}, {spot.longitude.toFixed(4)}
@@ -213,6 +245,32 @@ export default function SpotDetailsScreen({ route, navigation }: SpotDetailsScre
           <Text style={styles.muted}>Najlepsza pora: {timeOfDayLabels[spot.bestTimeOfDay]}</Text>
         </View>
       </Section>
+
+      {canManage && (
+        <Section title="Zarządzanie" icon="construct-outline">
+          {manageError && <ErrorBox message={manageError} />}
+          <View style={styles.photoButtons}>
+            <Button
+              title="Edytuj"
+              icon="create-outline"
+              variant="outline"
+              onPress={() => navigation.push('EditSpot', { spot })}
+              disabled={deleting || photoUploading}
+              style={styles.photoButton}
+            />
+            <Button
+              title="Usuń"
+              icon="trash-outline"
+              variant="danger"
+              onPress={confirmDelete}
+              loading={deleting}
+              disabled={photoUploading}
+              style={styles.photoButton}
+            />
+          </View>
+          {!isOwnSpot && <Text style={styles.faint}>Działasz jako administrator.</Text>}
+        </Section>
+      )}
 
       <View style={styles.dayToggle}>
         {(['today', 'tomorrow'] as const).map((d) => {

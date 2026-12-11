@@ -76,6 +76,7 @@ export interface ProfileResponse {
 export interface PublicProfileResponse {
   userId: number;
   username: string;
+  isAdmin: boolean;
   createdAt: IsoDateTime;
   stats: ProfileStats;
   /** Newest first. */
@@ -120,6 +121,8 @@ export interface PhotoSpotResponse {
   createdAt: IsoDateTime;
   authorId: number;
   authorUsername: string;
+  /** The author is an admin right now (Admin:Emails on the server). */
+  authorIsAdmin: boolean;
   tags: string[];
 }
 
@@ -196,4 +199,15 @@ export interface ProblemDetails {
   detail?: string;
   /** Present on 400 ValidationProblemDetails: field name -> messages. */
   errors?: Record<string, string[]>;
+}
+
+// ---- DTOs/AdminDtos.cs ----
+/** A row of GET /api/admin/users (admins only). */
+export interface AdminUserResponse {
+  id: number;
+  username: string;
+  email: string;
+  createdAt: IsoDateTime;
+  spotsCount: number;
+  isAdmin: boolean;
 }

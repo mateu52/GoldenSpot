@@ -12,7 +12,8 @@ namespace GoldenSpot.Api.Controllers;
 public class PhotoSpotsController(
     IPhotoSpotService spotService,
     ISunAndWeatherService conditions,
-    IImageStorageService imageStorage) : ControllerBase
+    IImageStorageService imageStorage,
+    IAdminAccess admins) : ControllerBase
 {
     // Headroom over the 10 MB file limit for multipart boundaries/headers, so a slightly too large
     // file still reaches the service and gets a clear 400 instead of a bare 413.
@@ -102,7 +103,7 @@ public class PhotoSpotsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<PhotoSpotResponse>> ReplaceImage(int id, IFormFile file, CancellationToken ct)
     {
-        var result = await spotService.ReplaceImageAsync(id, file, User.GetUserId(), User.IsAdmin(), ct);
+        var result = await spotService.ReplaceImageAsync(id, file, User.GetUserId(), admins.IsAdmin(User), ct);
         return result switch
         {
             { Status: SpotOperationStatus.NotFound } => NotFound(),
@@ -132,7 +133,7 @@ public class PhotoSpotsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<PhotoSpotResponse>> Update(int id, PhotoSpotRequest request, CancellationToken ct)
     {
-        var (status, spot) = await spotService.UpdateAsync(id, request, User.GetUserId(), ct);
+        var (status, spot) = await spotService.UpdateAsync(id, request, User.GetUserId(), admins.IsAdmin(User), ct);
         return status switch
         {
             SpotOperationStatus.NotFound => NotFound(),
@@ -149,7 +150,7 @@ public class PhotoSpotsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(int id, CancellationToken ct)
     {
-        var status = await spotService.DeleteAsync(id, User.GetUserId(), ct);
+        var status = await spotService.DeleteAsync(id, User.GetUserId(), admins.IsAdmin(User), ct);
         return status switch
         {
             SpotOperationStatus.NotFound => NotFound(),

@@ -3,7 +3,9 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator, type NativeStackNavigationOptions } from '@react-navigation/native-stack';
 
 import AddSpotScreen from '../screens/AddSpotScreen';
+import AdminUsersScreen from '../screens/AdminUsersScreen';
 import ChangePasswordScreen from '../screens/ChangePasswordScreen';
+import EditSpotScreen from '../screens/EditSpotScreen';
 import EditUsernameScreen from '../screens/EditUsernameScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import SpotDetailsScreen from '../screens/SpotDetailsScreen';
@@ -43,6 +45,7 @@ function SpotsStack() {
         options={(props) => ({ ...spotDetailsOptions(props), headerBackTitle: 'Spoty' })}
       />
       <SpotsStackNav.Screen name="UserProfile" component={UserProfileScreen} options={userProfileOptions} />
+      <SpotsStackNav.Screen name="EditSpot" component={EditSpotScreen} options={{ title: 'Edytuj spot' }} />
     </SpotsStackNav.Navigator>
   );
 }
@@ -57,8 +60,14 @@ function ProfileStack() {
         options={(props) => ({ ...spotDetailsOptions(props), headerBackTitle: 'Profil' })}
       />
       <ProfileStackNav.Screen name="UserProfile" component={UserProfileScreen} options={userProfileOptions} />
+      <ProfileStackNav.Screen name="EditSpot" component={EditSpotScreen} options={{ title: 'Edytuj spot' }} />
       <ProfileStackNav.Screen name="EditUsername" component={EditUsernameScreen} options={{ title: 'Zmień nick' }} />
       <ProfileStackNav.Screen name="ChangePassword" component={ChangePasswordScreen} options={{ title: 'Zmień hasło' }} />
+      <ProfileStackNav.Screen
+        name="AdminUsers"
+        component={AdminUsersScreen}
+        options={{ title: 'Panel administratora' }}
+      />
     </ProfileStackNav.Navigator>
   );
 }

@@ -35,14 +35,15 @@ export function Button({
 }: {
   title: string;
   onPress: () => void;
-  variant?: 'primary' | 'outline' | 'ghost';
+  /** `danger`: outlined in red, for destructive actions such as deleting. */
+  variant?: 'primary' | 'outline' | 'ghost' | 'danger';
   icon?: IconName;
   loading?: boolean;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
   const isPrimary = variant === 'primary';
-  const fg = isPrimary ? colors.background : colors.gold;
+  const fg = isPrimary ? colors.background : variant === 'danger' ? colors.danger : colors.gold;
   return (
     <Pressable
       accessibilityRole="button"
@@ -52,6 +53,7 @@ export function Button({
         styles.button,
         isPrimary && styles.buttonPrimary,
         variant === 'outline' && styles.buttonOutline,
+        variant === 'danger' && [styles.buttonOutline, { borderColor: colors.danger, backgroundColor: 'transparent' }],
         (pressed || disabled) && { opacity: disabled ? 0.45 : 0.75 },
         style,
       ]}

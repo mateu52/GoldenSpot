@@ -8,6 +8,8 @@ import type { PhotoSpotResponse } from '../api/types';
 export type SpotDetailsParams = { spotId: number; spot?: PhotoSpotResponse };
 /** `username` (if known) is used as the title before the profile loads. */
 export type UserProfileParams = { userId: number; username?: string };
+/** The spot as currently shown; the form starts from it. */
+export type EditSpotParams = { spot: PhotoSpotResponse };
 
 /**
  * Screens mounted in both the Spots and the Profile stack. They open each other with `push`
@@ -16,6 +18,7 @@ export type UserProfileParams = { userId: number; username?: string };
 export type SharedStackParamList = {
   SpotDetails: SpotDetailsParams;
   UserProfile: UserProfileParams;
+  EditSpot: EditSpotParams;
 };
 
 export type SpotsStackParamList = {
@@ -23,6 +26,7 @@ export type SpotsStackParamList = {
   SpotsList: { refreshAt?: number } | undefined;
   SpotDetails: SpotDetailsParams;
   UserProfile: UserProfileParams;
+  EditSpot: EditSpotParams;
 };
 
 export type ProfileStackParamList = {
@@ -30,8 +34,11 @@ export type ProfileStackParamList = {
   ProfileHome: { notice?: string; noticeAt?: number } | undefined;
   SpotDetails: SpotDetailsParams;
   UserProfile: UserProfileParams;
+  EditSpot: EditSpotParams;
   EditUsername: undefined;
   ChangePassword: undefined;
+  /** Admin panel: user accounts (only reachable for admins). */
+  AdminUsers: undefined;
 };
 
 export type RootTabParamList = {
@@ -58,5 +65,6 @@ export type SharedScreenProps<T extends keyof SharedStackParamList> = CompositeS
 
 export type SpotDetailsScreenProps = SharedScreenProps<'SpotDetails'>;
 export type UserProfileScreenProps = SharedScreenProps<'UserProfile'>;
+export type EditSpotScreenProps = SharedScreenProps<'EditSpot'>;
 
 export type RootTabScreenProps<T extends keyof RootTabParamList> = BottomTabScreenProps<RootTabParamList, T>;
