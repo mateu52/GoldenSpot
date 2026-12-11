@@ -16,6 +16,8 @@ interface AuthContextValue {
   login: (body: LoginRequest) => Promise<void>;
   register: (body: RegisterRequest) => Promise<void>;
   logout: () => Promise<void>;
+  /** Replaces the session with one returned by the API (after a username or password change). */
+  updateSession: (next: AuthResponse) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -120,6 +122,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setSessionExpired(false);
         await applySession(null);
       },
+      updateSession: (next) => applySession(next),
     }),
     [session, restoring, sessionExpired, applySession],
   );

@@ -101,42 +101,70 @@ export function CenteredMessage({
   );
 }
 
+type TextFieldProps = TextInputProps & {
+  label: string;
+  hint?: string;
+  error?: string | null;
+  /** Element shown inside the field on the right (e.g. the eye button of PasswordField). */
+  right?: ReactNode;
+};
+
 /** Labelled dark text input with a gold focus ring. `error` replaces the hint and turns the border red. */
-export function TextField({
-  label,
-  hint,
-  error,
-  multiline,
-  style,
-  ...props
-}: TextInputProps & { label: string; hint?: string; error?: string | null }) {
+export function TextField({ label, hint, error, multiline, style, right, ...props }: TextFieldProps) {
   const [focused, setFocused] = useState(false);
   return (
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{label}</Text>
-      <TextInput
-        {...props}
-        multiline={multiline}
-        placeholderTextColor={colors.textFaint}
-        selectionColor={colors.gold}
-        onFocus={(e) => {
-          setFocused(true);
-          props.onFocus?.(e);
-        }}
-        onBlur={(e) => {
-          setFocused(false);
-          props.onBlur?.(e);
-        }}
-        style={[
-          styles.input,
-          multiline && styles.inputMultiline,
-          focused && { borderColor: colors.gold },
-          !!error && { borderColor: colors.danger },
-          style,
-        ]}
-      />
+      <View>
+        <TextInput
+          {...props}
+          multiline={multiline}
+          placeholderTextColor={colors.textFaint}
+          selectionColor={colors.gold}
+          onFocus={(e) => {
+            setFocused(true);
+            props.onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setFocused(false);
+            props.onBlur?.(e);
+          }}
+          style={[
+            styles.input,
+            multiline && styles.inputMultiline,
+            focused && { borderColor: colors.gold },
+            !!error && { borderColor: colors.danger },
+            !!right && { paddingRight: 48 },
+            style,
+          ]}
+        />
+        {right && <View style={styles.fieldRight}>{right}</View>}
+      </View>
       {error ? <Text style={styles.fieldError}>{error}</Text> : hint ? <Text style={styles.fieldHint}>{hint}</Text> : null}
     </View>
+  );
+}
+
+/** A TextField for passwords with an eye button that shows or hides what was typed. */
+export function PasswordField(props: Omit<TextFieldProps, 'secureTextEntry' | 'right'>) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <TextField
+      autoCapitalize="none"
+      autoCorrect={false}
+      {...props}
+      secureTextEntry={!visible}
+      right={
+        <Pressable
+          onPress={() => setVisible((v) => !v)}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel={visible ? 'Ukryj hasło' : 'Pokaż hasło'}
+        >
+          <Ionicons name={visible ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.textMuted} />
+        </Pressable>
+      }
+    />
   );
 }
 
@@ -165,6 +193,7 @@ const styles = StyleSheet.create({
   },
   inputMultiline: { minHeight: 96, textAlignVertical: 'top' },
   fieldHint: { color: colors.textFaint, fontSize: 12 },
+  fieldRight: { position: 'absolute', right: spacing.md, top: 0, bottom: 0, justifyContent: 'center' },
   fieldError: { color: colors.danger, fontSize: 12 },
   errorBox: {
     flexDirection: 'row',

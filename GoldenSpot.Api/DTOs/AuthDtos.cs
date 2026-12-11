@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using GoldenSpot.Api.Validation;
 
 namespace GoldenSpot.Api.DTOs;
 
@@ -8,17 +9,15 @@ public record RegisterRequest(
      EmailAddress(ErrorMessage = "Podaj poprawny adres e-mail."),
      MaxLength(256, ErrorMessage = "Adres e-mail może mieć najwyżej 256 znaków.")]
     string Email,
-    [Required(ErrorMessage = "Podaj nazwę użytkownika."),
-     MinLength(3, ErrorMessage = "Nazwa użytkownika musi mieć co najmniej 3 znaki."),
-     MaxLength(50, ErrorMessage = "Nazwa użytkownika może mieć najwyżej 50 znaków."),
-     RegularExpression("^[a-zA-Z0-9_.-]+$",
-        ErrorMessage = "Nazwa użytkownika może zawierać tylko litery, cyfry oraz znaki _ . -")]
+    [Required(ErrorMessage = AuthRules.UsernameRequired),
+     MinLength(AuthRules.UsernameMinLength, ErrorMessage = AuthRules.UsernameTooShort),
+     MaxLength(AuthRules.UsernameMaxLength, ErrorMessage = AuthRules.UsernameTooLong),
+     RegularExpression(AuthRules.UsernamePattern, ErrorMessage = AuthRules.UsernameInvalid)]
     string Username,
-    [Required(ErrorMessage = "Podaj hasło."),
-     MinLength(8, ErrorMessage = "Hasło musi mieć co najmniej 8 znaków."),
-     MaxLength(100, ErrorMessage = "Hasło może mieć najwyżej 100 znaków."),
-     RegularExpression(@"^(?=.*\p{L})(?=.*\d).+$",
-        ErrorMessage = "Hasło musi zawierać co najmniej jedną literę i jedną cyfrę.")]
+    [Required(ErrorMessage = AuthRules.PasswordRequired),
+     MinLength(AuthRules.PasswordMinLength, ErrorMessage = AuthRules.PasswordTooShort),
+     MaxLength(AuthRules.PasswordMaxLength, ErrorMessage = AuthRules.PasswordTooLong),
+     RegularExpression(AuthRules.PasswordPattern, ErrorMessage = AuthRules.PasswordWeak)]
     string Password);
 
 /// <summary>Only checks that both fields are present: password rules apply to registration, not to existing accounts.</summary>

@@ -16,6 +16,8 @@ public interface IPhotoSpotService
 {
     Task<List<PhotoSpotResponse>> GetAllAsync(PhotoSpotQuery query, CancellationToken ct);
     Task<PhotoSpotResponse?> GetByIdAsync(int id, CancellationToken ct);
+    /// <summary>Spots added by this user, newest first.</summary>
+    Task<List<PhotoSpotResponse>> GetByAuthorAsync(int userId, CancellationToken ct);
     Task<PhotoSpotResponse> CreateAsync(PhotoSpotRequest request, int userId, CancellationToken ct);
     Task<(SpotOperationStatus Status, PhotoSpotResponse? Spot)> UpdateAsync(
         int id, PhotoSpotRequest request, int userId, CancellationToken ct);
@@ -53,6 +55,13 @@ public class PhotoSpotService(AppDbContext db, IImageStorageService imageStorage
             .Select(ToResponse)
             .ToListAsync(ct);
     }
+
+    public Task<List<PhotoSpotResponse>> GetByAuthorAsync(int userId, CancellationToken ct) =>
+        db.PhotoSpots.AsNoTracking()
+            .Where(s => s.UserId == userId)
+            .OrderByDescending(s => s.CreatedAt)
+            .Select(ToResponse)
+            .ToListAsync(ct);
 
     public Task<PhotoSpotResponse?> GetByIdAsync(int id, CancellationToken ct) =>
         db.PhotoSpots.AsNoTracking()

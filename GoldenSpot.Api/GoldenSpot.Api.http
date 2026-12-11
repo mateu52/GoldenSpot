@@ -25,6 +25,34 @@ Content-Type: application/json
 GET {{GoldenSpot.Api_HostAddress}}/api/auth/me
 Authorization: Bearer {{token}}
 
+### Profile (auth): user data, join date and spot statistics
+GET {{GoldenSpot.Api_HostAddress}}/api/profile
+Authorization: Bearer {{token}}
+
+### Change username (auth): returns a new session (token) - 409 with errors.Username if taken
+PUT {{GoldenSpot.Api_HostAddress}}/api/profile/username
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "username": "anna_foto"
+}
+
+### Change password (auth): 400 with errors.CurrentPassword if wrong; returns a new token,
+### and every older token (other devices) gets 401 from now on
+PUT {{GoldenSpot.Api_HostAddress}}/api/profile/password
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "currentPassword": "Passw0rd!",
+  "newPassword": "NoweHaslo123"
+}
+
+### My spots (auth), newest first
+GET {{GoldenSpot.Api_HostAddress}}/api/spots/mine
+Authorization: Bearer {{token}}
+
 ### List spots (optional filters: tag, bestTimeOfDay)
 GET {{GoldenSpot.Api_HostAddress}}/api/spots?tag=mountains&bestTimeOfDay=Sunrise
 Accept: application/json

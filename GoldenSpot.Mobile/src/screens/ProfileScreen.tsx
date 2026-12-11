@@ -1,70 +1,23 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
-import { getErrorMessage, getFieldErrors } from '../api/client';
+import { getErrorMessage, profileApi, spotsApi } from '../api/client';
+import type { PhotoSpotResponse, ProfileResponse } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
-import { Button, ErrorBox, Section, TextField as Field } from '../components/ui';
+import SpotRow from '../components/SpotRow';
+import { Button, CenteredMessage, ErrorBox, type IconName } from '../components/ui';
 import { API_BASE_URL } from '../config';
+import type { ProfileStackScreenProps } from '../navigation/types';
 import { colors, radius, spacing } from '../theme';
+import { timeOfDayLabels } from '../utils/format';
+import AuthScreen from './AuthScreen';
 
-type Mode = 'login' | 'register';
-type FieldName = 'email' | 'username' | 'password' | 'confirm';
-type Errors = Partial<Record<FieldName, string>>;
+type Props = ProfileStackScreenProps<'ProfileHome'>;
 
-// Rules mirror DTOs/AuthDtos.cs on the API, so most mistakes are caught before a request.
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const USERNAME_RE = /^[a-zA-Z0-9_.-]+$/;
-/** A character with upper/lower case forms, i.e. a letter in any alphabet (the API checks \p{L}). */
-const hasLetter = (s: string) => [...s].some((c) => c.toLowerCase() !== c.toUpperCase());
-const hasDigit = (s: string) => /\d/.test(s);
-
-interface FormValues {
-  email: string;
-  username: string;
-  password: string;
-  confirm: string;
-}
-
-function validate(mode: Mode, v: FormValues): Errors {
-  const errors: Errors = {};
-  const email = v.email.trim();
-  if (!email) errors.email = 'Podaj adres e-mail.';
-  else if (!EMAIL_RE.test(email)) errors.email = 'Podaj poprawny adres e-mail.';
-
-  if (mode === 'login') {
-    if (!v.password) errors.password = 'Podaj hasło.';
-    return errors;
-  }
-
-  const username = v.username.trim();
-  if (!username) errors.username = 'Podaj nazwę użytkownika.';
-  else if (username.length < 3) errors.username = 'Nazwa użytkownika musi mieć co najmniej 3 znaki.';
-  else if (username.length > 50) errors.username = 'Nazwa użytkownika może mieć najwyżej 50 znaków.';
-  else if (!USERNAME_RE.test(username)) errors.username = 'Dozwolone są tylko litery, cyfry oraz znaki _ . -';
-
-  if (v.password.length < 8) errors.password = 'Hasło musi mieć co najmniej 8 znaków.';
-  else if (v.password.length > 100) errors.password = 'Hasło może mieć najwyżej 100 znaków.';
-  else if (!hasLetter(v.password) || !hasDigit(v.password)) {
-    errors.password = 'Hasło musi zawierać co najmniej jedną literę i jedną cyfrę.';
-  }
-
-  if (v.confirm !== v.password) errors.confirm = 'Hasła nie są takie same.';
-  return errors;
-}
-
-export default function ProfileScreen() {
-  const { session, restoring, logout } = useAuth();
-  const [loggingOut, setLoggingOut] = useState(false);
+export default function ProfileScreen(props: Props) {
+  const { session, restoring } = useAuth();
 
   if (restoring) {
     return (
@@ -74,219 +27,196 @@ export default function ProfileScreen() {
     );
   }
 
-  if (session) {
-    const onLogout = async () => {
-      setLoggingOut(true);
-      try {
-        await logout();
-      } finally {
-        setLoggingOut(false);
-      }
-    };
-
-    return (
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{session.username.slice(0, 1).toUpperCase()}</Text>
-        </View>
-        <Text style={styles.username}>@{session.username}</Text>
-        <Text style={styles.email}>{session.email}</Text>
-        {session.isAdmin && (
-          <View style={styles.adminBadge}>
-            <Ionicons name="shield-checkmark" size={14} color={colors.gold} />
-            <Text style={styles.adminText}>Administrator</Text>
-          </View>
-        )}
-
-        <Section title="Sesja" icon="key-outline">
-          <Text style={styles.muted}>
-            Zalogowano do {new Date(session.expiresAt).toLocaleString('pl-PL')}
-          </Text>
-        </Section>
-
-        <Button title="Wyloguj się" icon="log-out-outline" variant="outline" onPress={onLogout} loading={loggingOut} />
-        <Text style={styles.footer}>API: {API_BASE_URL}</Text>
-      </ScrollView>
-    );
-  }
-
-  return <AuthForm />;
+  return session ? <ProfileHome {...props} /> : <AuthScreen />;
 }
 
-const EMPTY: FormValues = { email: '', username: '', password: '', confirm: '' };
+const formatDay = (iso: string) =>
+  new Date(iso).toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' });
 
-function AuthForm() {
-  const { login, register, sessionExpired } = useAuth();
-  const [mode, setMode] = useState<Mode>('login');
-  const [values, setValues] = useState<FormValues>(EMPTY);
-  const [errors, setErrors] = useState<Errors>({});
-  const [showPassword, setShowPassword] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+function ProfileHome({ navigation, route }: Props) {
+  const { session, logout } = useAuth();
+  const [profile, setProfile] = useState<ProfileResponse | null>(null);
+  const [spots, setSpots] = useState<PhotoSpotResponse[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  /** Ignores responses of superseded loads (e.g. focus + pull-to-refresh at once). */
+  const loadId = useRef(0);
 
-  const isRegister = mode === 'register';
-
-  const setField = (field: FieldName) => (text: string) => {
-    setValues((v) => ({ ...v, [field]: text }));
-    // Editing a field clears its error (and the confirmation's, which depends on the password).
-    setErrors((e) => ({ ...e, [field]: undefined, ...(field === 'password' ? { confirm: undefined } : {}) }));
-  };
-
-  const switchMode = (next: Mode) => {
-    if (submitting) return;
-    setMode(next);
-    setErrors({});
-    setError(null);
-  };
-
-  const submit = async () => {
-    if (submitting) return; // the keyboard "submit" key bypasses the disabled button
-    setError(null);
-    const found = validate(mode, values);
-    setErrors(found);
-    if (Object.keys(found).length > 0) return;
-
-    setSubmitting(true);
+  const load = useCallback(async () => {
+    const id = ++loadId.current;
     try {
-      const email = values.email.trim();
-      if (isRegister) {
-        await register({ email, username: values.username.trim(), password: values.password });
-      } else {
-        await login({ email, password: values.password });
-      }
-      // On success this form unmounts (the profile view replaces it).
+      const [p, s] = await Promise.all([profileApi.get(), spotsApi.mine()]);
+      if (id !== loadId.current) return;
+      setProfile(p);
+      setSpots(s);
+      setError(null);
     } catch (e) {
-      const serverErrors = getFieldErrors(e);
-      const known: Errors = {
-        email: serverErrors.email,
-        username: isRegister ? serverErrors.username : undefined,
-        password: serverErrors.password,
-      };
-      if (Object.values(known).some(Boolean)) {
-        setErrors(known);
-      } else {
-        setError(getErrorMessage(e));
-      }
+      // A 401 logs out globally (AuthContext); anything else is shown with a retry button.
+      if (id === loadId.current) setError(getErrorMessage(e));
+    }
+  }, []);
+
+  // Reload whenever the screen comes into view: after adding a spot, changing a photo or the username.
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load]),
+  );
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await load();
+    setRefreshing(false);
+  };
+
+  // Success banner from EditUsername / ChangePassword, hidden after a few seconds.
+  const notice = route.params?.notice;
+  const noticeAt = route.params?.noticeAt;
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => navigation.setParams({ notice: undefined, noticeAt: undefined }), 5000);
+    return () => clearTimeout(timer);
+  }, [notice, noticeAt, navigation]);
+
+  const onLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await logout();
     } finally {
-      setSubmitting(false);
+      setLoggingOut(false);
     }
   };
 
+  if (!session) return null;
+
+  const stats = profile?.stats;
+  const header = (
+    <View style={styles.header}>
+      {notice && (
+        <View style={styles.notice}>
+          <Ionicons name="checkmark-circle" size={18} color={colors.gold} />
+          <Text style={styles.noticeText}>{notice}</Text>
+        </View>
+      )}
+
+      <View style={styles.avatar}>
+        <Text style={styles.avatarText}>{session.username.slice(0, 1).toUpperCase()}</Text>
+      </View>
+      <Text style={styles.username}>@{session.username}</Text>
+      <Text style={styles.email}>{session.email}</Text>
+      {session.isAdmin && (
+        <View style={styles.adminBadge}>
+          <Ionicons name="shield-checkmark" size={14} color={colors.gold} />
+          <Text style={styles.adminText}>Administrator</Text>
+        </View>
+      )}
+      {profile && <Text style={styles.joined}>Dołączył(a) {formatDay(profile.createdAt)}</Text>}
+
+      {error && (
+        <View style={styles.errorBlock}>
+          <ErrorBox message={error} />
+          <Button title="Spróbuj ponownie" variant="outline" icon="refresh" onPress={load} />
+        </View>
+      )}
+
+      {stats ? (
+        <View style={styles.stats}>
+          <Stat icon="location-outline" label="Spoty" value={String(stats.spotsCount)} />
+          <Stat icon="image-outline" label="Ze zdjęciem" value={String(stats.spotsWithPhotoCount)} />
+          <Stat icon="pricetags-outline" label="Tagi" value={String(stats.tagsCount)} />
+          <Stat
+            icon="sunny-outline"
+            label="Ulubiona pora"
+            value={stats.favoriteTimeOfDay ? timeOfDayLabels[stats.favoriteTimeOfDay] : '—'}
+          />
+          <Stat icon="calendar-outline" label="Ostatni spot" value={stats.lastSpotAt ? formatDay(stats.lastSpotAt) : '—'} />
+        </View>
+      ) : (
+        !error && <ActivityIndicator color={colors.gold} style={{ marginVertical: spacing.lg }} />
+      )}
+
+      <View style={styles.actions}>
+        <Button
+          title="Zmień nick"
+          icon="create-outline"
+          variant="outline"
+          onPress={() => navigation.navigate('EditUsername')}
+          style={styles.action}
+        />
+        <Button
+          title="Zmień hasło"
+          icon="key-outline"
+          variant="outline"
+          onPress={() => navigation.navigate('ChangePassword')}
+          style={styles.action}
+        />
+      </View>
+
+      <Text style={styles.sectionTitle}>Moje spoty</Text>
+    </View>
+  );
+
+  const footer = (
+    <View style={styles.footerBlock}>
+      <Button title="Wyloguj się" icon="log-out-outline" variant="ghost" onPress={onLogout} loading={loggingOut} />
+      <Text style={styles.footer}>API: {API_BASE_URL}</Text>
+    </View>
+  );
+
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Ionicons name="aperture" size={56} color={colors.gold} style={{ alignSelf: 'center' }} />
-        <Text style={styles.brand}>GoldenSpot</Text>
-        <Text style={styles.tagline}>Zaloguj się, aby dodawać własne miejsca.</Text>
-
-        {sessionExpired && (
-          <View style={styles.notice}>
-            <Ionicons name="time-outline" size={16} color={colors.gold} />
-            <Text style={styles.noticeText}>Sesja wygasła. Zaloguj się ponownie.</Text>
-          </View>
-        )}
-
-        <View style={styles.segment}>
-          {(['login', 'register'] as const).map((m) => (
-            <Pressable
-              key={m}
-              onPress={() => switchMode(m)}
-              disabled={submitting}
-              style={[styles.segmentOption, mode === m && styles.segmentActive]}
-            >
-              <Text style={[styles.segmentText, mode === m && styles.segmentTextActive]}>
-                {m === 'login' ? 'Logowanie' : 'Rejestracja'}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-
-        <View style={styles.form}>
-          <Field
-            label="E-mail"
-            value={values.email}
-            onChangeText={setField('email')}
-            error={errors.email}
-            editable={!submitting}
-            autoCapitalize="none"
-            autoComplete="email"
-            keyboardType="email-address"
-            textContentType="emailAddress"
+    <FlatList
+      data={spots ?? []}
+      keyExtractor={(s) => String(s.id)}
+      renderItem={({ item }) => (
+        <SpotRow spot={item} onPress={() => navigation.navigate('SpotDetails', { spotId: item.id, spot: item })} />
+      )}
+      ItemSeparatorComponent={() => <View style={{ height: spacing.sm }} />}
+      ListHeaderComponent={header}
+      ListEmptyComponent={
+        spots ? (
+          <CenteredMessage
+            icon="camera-outline"
+            title="Nie dodałeś jeszcze żadnego spotu"
+            message="Podziel się miejscem, w którym światło robi robotę."
+            action={<Button title="Dodaj spot" icon="add-circle-outline" onPress={() => navigation.navigate('AddSpotTab')} />}
           />
-          {isRegister && (
-            <Field
-              label="Nazwa użytkownika"
-              value={values.username}
-              onChangeText={setField('username')}
-              error={errors.username}
-              editable={!submitting}
-              autoCapitalize="none"
-              autoComplete="username"
-              textContentType="username"
-              hint="3–50 znaków: litery, cyfry, _ . -"
-            />
-          )}
-          <Field
-            label="Hasło"
-            value={values.password}
-            onChangeText={setField('password')}
-            error={errors.password}
-            editable={!submitting}
-            secureTextEntry={!showPassword}
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete={isRegister ? 'new-password' : 'current-password'}
-            textContentType={isRegister ? 'newPassword' : 'password'}
-            hint={isRegister ? 'Co najmniej 8 znaków, w tym litera i cyfra' : undefined}
-            onSubmitEditing={isRegister ? undefined : submit}
-          />
-          {isRegister && (
-            <Field
-              label="Powtórz hasło"
-              value={values.confirm}
-              onChangeText={setField('confirm')}
-              error={errors.confirm}
-              editable={!submitting}
-              secureTextEntry={!showPassword}
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="new-password"
-              textContentType="newPassword"
-              onSubmitEditing={submit}
-            />
-          )}
-          <Pressable
-            onPress={() => setShowPassword((s) => !s)}
-            hitSlop={8}
-            style={styles.showPassword}
-            accessibilityRole="switch"
-            accessibilityState={{ checked: showPassword }}
-          >
-            <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={16} color={colors.textMuted} />
-            <Text style={styles.muted}>{showPassword ? 'Ukryj hasło' : 'Pokaż hasło'}</Text>
-          </Pressable>
+        ) : undefined
+      }
+      ListFooterComponent={footer}
+      contentContainerStyle={styles.content}
+      refreshControl={
+        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.gold} colors={[colors.gold]} />
+      }
+    />
+  );
+}
 
-          {error && <ErrorBox message={error} />}
-
-          <Button title={isRegister ? 'Załóż konto' : 'Zaloguj się'} onPress={submit} loading={submitting} />
-        </View>
-        <Text style={styles.footer}>API: {API_BASE_URL}</Text>
-      </ScrollView>
-    </KeyboardAvoidingView>
+function Stat({ icon, label, value }: { icon: IconName; label: string; value: string }) {
+  return (
+    <View style={styles.stat}>
+      <Ionicons name={icon} size={16} color={colors.gold} />
+      <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Text>
+      <Text style={styles.statLabel}>{label}</Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
-  content: { padding: spacing.xl, gap: spacing.lg, flexGrow: 1, justifyContent: 'center' },
-  brand: { color: colors.text, fontSize: 28, fontWeight: '800', textAlign: 'center', letterSpacing: -0.5 },
-  tagline: { color: colors.textMuted, fontSize: 14, textAlign: 'center', marginBottom: spacing.sm },
-  segment: { flexDirection: 'row', backgroundColor: colors.surface, borderRadius: radius.md, padding: 4 },
-  segmentOption: { flex: 1, paddingVertical: spacing.sm + 2, borderRadius: radius.sm, alignItems: 'center' },
-  segmentActive: { backgroundColor: colors.surfaceRaised },
-  segmentText: { color: colors.textMuted, fontWeight: '600' },
-  segmentTextActive: { color: colors.gold },
-  form: { gap: spacing.lg },
+  content: { padding: spacing.lg, paddingBottom: spacing.xxl, flexGrow: 1 },
+  header: { gap: spacing.md, marginBottom: spacing.md },
+  notice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.goldSoft,
+    borderRadius: radius.md,
+    padding: spacing.md,
+  },
+  noticeText: { color: colors.text, fontSize: 14, flex: 1 },
   avatar: {
     width: 88,
     height: 88,
@@ -297,11 +227,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     alignSelf: 'center',
+    marginTop: spacing.sm,
   },
   avatarText: { color: colors.gold, fontSize: 36, fontWeight: '800' },
   username: { color: colors.text, fontSize: 22, fontWeight: '700', textAlign: 'center' },
   email: { color: colors.textMuted, fontSize: 14, textAlign: 'center', marginTop: -spacing.sm },
-  muted: { color: colors.textMuted, fontSize: 14 },
   adminBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -313,15 +243,24 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
   },
   adminText: { color: colors.gold, fontSize: 12, fontWeight: '700', letterSpacing: 0.5 },
-  notice: {
-    flexDirection: 'row',
+  joined: { color: colors.textFaint, fontSize: 12, textAlign: 'center' },
+  errorBlock: { gap: spacing.sm },
+  stats: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
+  stat: {
+    flexGrow: 1,
+    flexBasis: '30%',
     alignItems: 'center',
-    gap: spacing.sm,
-    backgroundColor: colors.goldSoft,
+    gap: 2,
+    backgroundColor: colors.surface,
     borderRadius: radius.md,
-    padding: spacing.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.sm,
   },
-  noticeText: { color: colors.text, fontSize: 14, flex: 1 },
-  showPassword: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, alignSelf: 'flex-start' },
-  footer: { color: colors.textFaint, fontSize: 11, textAlign: 'center', marginTop: spacing.lg },
+  statValue: { color: colors.text, fontSize: 16, fontWeight: '700' },
+  statLabel: { color: colors.textFaint, fontSize: 11 },
+  actions: { flexDirection: 'row', gap: spacing.md },
+  action: { flex: 1 },
+  sectionTitle: { color: colors.text, fontSize: 18, fontWeight: '700', marginTop: spacing.md },
+  footerBlock: { marginTop: spacing.xl, gap: spacing.sm },
+  footer: { color: colors.textFaint, fontSize: 11, textAlign: 'center' },
 });

@@ -1,3 +1,5 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json.Serialization;
 using GoldenSpot.Api.Data;
@@ -56,6 +58,19 @@ builder.Services
         // A 401 with a Polish ProblemDetails body instead of an empty one, so the app can show it as-is.
         options.Events = new JwtBearerEvents
         {
+            // Tokens issued before the user's last password change (older SecurityStamp) are rejected.
+            // Tokens without the claim belong to accounts from before stamps existed, whose stamp is "".
+            OnTokenValidated = async context =>
+            {
+                var principal = context.Principal!;
+                var stamp = principal.FindFirstValue(ITokenService.SecurityStampClaim) ?? "";
+                var validator = context.HttpContext.RequestServices.GetRequiredService<ISecurityStampValidator>();
+                if (!int.TryParse(principal.FindFirstValue(JwtRegisteredClaimNames.Sub), out var userId)
+                    || !await validator.IsValidAsync(userId, stamp, context.HttpContext.RequestAborted))
+                {
+                    context.Fail("The session is no longer valid.");
+                }
+            },
             OnChallenge = async context =>
             {
                 context.HandleResponse();
@@ -86,6 +101,8 @@ builder.Services.AddOptions<AdminOptions>()
 // Application services
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<ISecurityStampValidator, SecurityStampValidator>();
+builder.Services.AddScoped<IProfileService, ProfileService>();
 builder.Services.AddScoped<IPhotoSpotService, PhotoSpotService>();
 builder.Services.AddScoped<ISunAndWeatherService, SunAndWeatherService>();
 builder.Services.AddScoped<IImageStorageService, ImageStorageService>();

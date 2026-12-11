@@ -7,14 +7,14 @@ import { getErrorMessage, imageSource, spotsApi } from '../api/client';
 import type { ConditionsResponse, GoldenHourWeatherResponse, PhotoSpotResponse, TimeWindow } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { Button, ErrorBox, Section, TagChip } from '../components/ui';
-import type { SpotsStackScreenProps } from '../navigation/types';
+import type { SpotDetailsScreenProps } from '../navigation/types';
 import { colors, radius, ratingColors, ratingLabels, spacing } from '../theme';
 import { addDays, formatClock, formatDate, formatTimeSpan, formatWindow, timeOfDayLabels } from '../utils/format';
 import { pickPhoto, type PhotoSource } from '../utils/photoPicker';
 
 type Day = 'today' | 'tomorrow';
 
-export default function SpotDetailsScreen({ route, navigation }: SpotsStackScreenProps<'SpotDetails'>) {
+export default function SpotDetailsScreen({ route, navigation }: SpotDetailsScreenProps) {
   const { spotId } = route.params;
   const [spot, setSpot] = useState<PhotoSpotResponse | null>(route.params.spot ?? null);
   const [spotError, setSpotError] = useState<string | null>(null);
@@ -80,8 +80,10 @@ export default function SpotDetailsScreen({ route, navigation }: SpotsStackScree
     setPhotoUploading(true);
     try {
       setSpot(await spotsApi.replaceImage(spotId, picked.photo));
-      // Make the list (the screen below this one) reload so it shows the new photo too.
-      const listRoute = navigation.getState().routes.find((r) => r.name === 'SpotsList');
+      // Make the list (the screen below this one) reload so it shows the new photo too. This screen is
+      // also in the Profile stack, which has no SpotsList (the profile reloads itself on focus).
+      const routes: { name: string; key: string }[] = navigation.getState().routes;
+      const listRoute = routes.find((r) => r.name === 'SpotsList');
       if (listRoute) {
         navigation.dispatch({ ...CommonActions.setParams({ refreshAt: Date.now() }), source: listRoute.key });
       }

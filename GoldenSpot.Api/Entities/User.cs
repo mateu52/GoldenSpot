@@ -8,5 +8,13 @@ public class User
     public required string PasswordHash { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+    /// <summary>
+    /// Copied into every JWT ("sstamp"); changing it (on password change) invalidates all earlier tokens.
+    /// Accounts created before this column existed have "" and so do their old tokens without the claim.
+    /// </summary>
+    public string SecurityStamp { get; set; } = NewSecurityStamp();
+
+    public static string NewSecurityStamp() => Guid.NewGuid().ToString("N");
+
     public ICollection<PhotoSpot> PhotoSpots { get; set; } = new List<PhotoSpot>();
 }

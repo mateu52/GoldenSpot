@@ -4,6 +4,7 @@ import { Platform, type ImageURISource } from 'react-native';
 import { API_BASE_URL, API_TIMEOUT_MS } from '../config';
 import type {
   AuthResponse,
+  ChangePasswordRequest,
   ConditionsResponse,
   ImageUploadResponse,
   IsoDate,
@@ -12,7 +13,9 @@ import type {
   PhotoSpotRequest,
   PhotoSpotResponse,
   ProblemDetails,
+  ProfileResponse,
   RegisterRequest,
+  UpdateUsernameRequest,
   UserResponse,
 } from './types';
 
@@ -106,6 +109,18 @@ export const authApi = {
   me: () => http.get<UserResponse>('/api/auth/me').then((r) => r.data),
 };
 
+/**
+ * The logged-in user's profile. Username/password changes return a new session (AuthResponse) to
+ * store with `updateSession`; a password change logs out every other device.
+ */
+export const profileApi = {
+  get: () => http.get<ProfileResponse>('/api/profile').then((r) => r.data),
+  updateUsername: (body: UpdateUsernameRequest) =>
+    http.put<AuthResponse>('/api/profile/username', body).then((r) => r.data),
+  changePassword: (body: ChangePasswordRequest) =>
+    http.put<AuthResponse>('/api/profile/password', body).then((r) => r.data),
+};
+
 /** A local photo (camera/gallery) to upload, as returned by expo-image-picker. */
 export interface LocalImage {
   uri: string;
@@ -148,6 +163,8 @@ export const spotsApi = {
   list: (query?: PhotoSpotQuery) =>
     http.get<PhotoSpotResponse[]>('/api/spots', { params: query }).then((r) => r.data),
   get: (id: number) => http.get<PhotoSpotResponse>(`/api/spots/${id}`).then((r) => r.data),
+  /** Spots added by the logged-in user, newest first. */
+  mine: () => http.get<PhotoSpotResponse[]>('/api/spots/mine').then((r) => r.data),
   create: (body: PhotoSpotRequest) =>
     http.post<PhotoSpotResponse>('/api/spots', body).then((r) => r.data),
   update: (id: number, body: PhotoSpotRequest) =>

@@ -52,6 +52,35 @@ export interface UserResponse {
   isAdmin: boolean;
 }
 
+// ---- DTOs/ProfileDtos.cs ----
+/** Counters from the user's spots (the API has no likes or ratings). */
+export interface ProfileStats {
+  spotsCount: number;
+  spotsWithPhotoCount: number;
+  tagsCount: number;
+  favoriteTimeOfDay: TimeOfDay | null;
+  lastSpotAt: IsoDateTime | null;
+}
+
+/** GET /api/profile */
+export interface ProfileResponse {
+  userId: number;
+  username: string;
+  email: string;
+  isAdmin: boolean;
+  createdAt: IsoDateTime;
+  stats: ProfileStats;
+}
+
+export interface UpdateUsernameRequest {
+  username: string;
+}
+
+export interface ChangePasswordRequest {
+  currentPassword: string;
+  newPassword: string;
+}
+
 // ---- DTOs/PhotoSpotDtos.cs ----
 /** Response of POST /api/spots/upload-image; `imageUrl` is relative ("/uploads/{guid}.jpg"). */
 export interface ImageUploadResponse {

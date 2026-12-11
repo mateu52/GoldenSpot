@@ -76,11 +76,7 @@ public class AuthService(AppDbContext db, ITokenService tokenService) : IAuthSer
         return user is null ? null : new UserResponse(user.Id, user.Username, user.Email, tokenService.IsAdmin(user));
     }
 
-    private AuthResponse ToResponse(User user)
-    {
-        var (token, expiresAt) = tokenService.CreateToken(user);
-        return new AuthResponse(token, expiresAt, user.Id, user.Username, user.Email, tokenService.IsAdmin(user));
-    }
+    private AuthResponse ToResponse(User user) => tokenService.CreateAuthResponse(user);
 
     private static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
 }

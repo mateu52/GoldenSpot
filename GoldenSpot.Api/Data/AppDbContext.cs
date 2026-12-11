@@ -15,6 +15,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         {
             e.Property(u => u.Email).HasMaxLength(256);
             e.Property(u => u.Username).HasMaxLength(50);
+            e.Property(u => u.SecurityStamp).HasMaxLength(64).HasDefaultValue("");
             e.HasIndex(u => u.Email).IsUnique();
             e.HasIndex(u => u.Username).IsUnique();
         });

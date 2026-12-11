@@ -24,6 +24,14 @@ public class PhotoSpotsController(
     public async Task<ActionResult<List<PhotoSpotResponse>>> GetAll([FromQuery] PhotoSpotQuery query, CancellationToken ct) =>
         Ok(await spotService.GetAllAsync(query, ct));
 
+    /// <summary>Spots added by the logged-in user, newest first (the "Moje spoty" list in the profile).</summary>
+    [Authorize]
+    [HttpGet("mine")]
+    [ProducesResponseType<List<PhotoSpotResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<List<PhotoSpotResponse>>> GetMine(CancellationToken ct) =>
+        Ok(await spotService.GetByAuthorAsync(User.GetUserId(), ct));
+
     [HttpGet("{id:int}")]
     [ProducesResponseType<PhotoSpotResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

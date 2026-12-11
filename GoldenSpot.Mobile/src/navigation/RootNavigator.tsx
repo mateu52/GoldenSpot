@@ -1,35 +1,57 @@
 import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { createNativeStackNavigator, type NativeStackNavigationOptions } from '@react-navigation/native-stack';
 
 import AddSpotScreen from '../screens/AddSpotScreen';
+import ChangePasswordScreen from '../screens/ChangePasswordScreen';
+import EditUsernameScreen from '../screens/EditUsernameScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import SpotDetailsScreen from '../screens/SpotDetailsScreen';
 import SpotsListScreen from '../screens/SpotsListScreen';
 import { colors } from '../theme';
-import type { RootTabParamList, SpotsStackParamList } from './types';
+import type { ProfileStackParamList, RootTabParamList, SpotsStackParamList } from './types';
 
-const Stack = createNativeStackNavigator<SpotsStackParamList>();
+const SpotsStackNav = createNativeStackNavigator<SpotsStackParamList>();
+const ProfileStackNav = createNativeStackNavigator<ProfileStackParamList>();
 const Tab = createBottomTabNavigator<RootTabParamList>();
+
+const stackScreenOptions: NativeStackNavigationOptions = {
+  headerStyle: { backgroundColor: colors.background },
+  headerTintColor: colors.gold,
+  headerTitleStyle: { color: colors.text },
+  headerShadowVisible: false,
+  contentStyle: { backgroundColor: colors.background },
+};
+
+const spotDetailsOptions = ({ route }: { route: { params: { spot?: { title: string } } } }) => ({
+  title: route.params.spot?.title ?? 'Spot',
+});
 
 function SpotsStack() {
   return (
-    <Stack.Navigator
-      screenOptions={{
-        headerStyle: { backgroundColor: colors.background },
-        headerTintColor: colors.gold,
-        headerTitleStyle: { color: colors.text },
-        headerShadowVisible: false,
-        contentStyle: { backgroundColor: colors.background },
-      }}
-    >
-      <Stack.Screen name="SpotsList" component={SpotsListScreen} options={{ title: 'GoldenSpot' }} />
-      <Stack.Screen
+    <SpotsStackNav.Navigator screenOptions={stackScreenOptions}>
+      <SpotsStackNav.Screen name="SpotsList" component={SpotsListScreen} options={{ title: 'GoldenSpot' }} />
+      <SpotsStackNav.Screen
         name="SpotDetails"
         component={SpotDetailsScreen}
-        options={({ route }) => ({ title: route.params.spot?.title ?? 'Spot', headerBackTitle: 'Spoty' })}
+        options={(props) => ({ ...spotDetailsOptions(props), headerBackTitle: 'Spoty' })}
       />
-    </Stack.Navigator>
+    </SpotsStackNav.Navigator>
+  );
+}
+
+function ProfileStack() {
+  return (
+    <ProfileStackNav.Navigator screenOptions={stackScreenOptions}>
+      <ProfileStackNav.Screen name="ProfileHome" component={ProfileScreen} options={{ title: 'Profil' }} />
+      <ProfileStackNav.Screen
+        name="SpotDetails"
+        component={SpotDetailsScreen}
+        options={(props) => ({ ...spotDetailsOptions(props), headerBackTitle: 'Profil' })}
+      />
+      <ProfileStackNav.Screen name="EditUsername" component={EditUsernameScreen} options={{ title: 'Zmień nick' }} />
+      <ProfileStackNav.Screen name="ChangePassword" component={ChangePasswordScreen} options={{ title: 'Zmień hasło' }} />
+    </ProfileStackNav.Navigator>
   );
 }
 
@@ -64,9 +86,10 @@ export default function RootNavigator() {
       />
       <Tab.Screen
         name="ProfileTab"
-        component={ProfileScreen}
+        component={ProfileStack}
         options={{
           title: 'Profil',
+          headerShown: false,
           tabBarIcon: ({ color, size }) => <Ionicons name="person-circle-outline" color={color} size={size} />,
         }}
       />
