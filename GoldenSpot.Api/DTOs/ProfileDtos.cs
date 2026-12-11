@@ -13,6 +13,17 @@ public record ProfileResponse(
     DateTime CreatedAt,
     ProfileStats Stats);
 
+/// <summary>
+/// Result of the public <c>GET /api/users/{id}</c>, visible to anyone without logging in.
+/// Never add private data here (e-mail, admin flag, anything about the account itself).
+/// </summary>
+public record PublicProfileResponse(
+    int UserId,
+    string Username,
+    DateTime CreatedAt,
+    ProfileStats Stats,
+    List<PhotoSpotResponse> Spots);
+
 /// <summary>Counters computed from the user's spots (the model has no likes or ratings).</summary>
 public record ProfileStats(
     int SpotsCount,

@@ -49,6 +49,10 @@ Content-Type: application/json
   "newPassword": "NoweHaslo123"
 }
 
+### Public profile of any user (no auth): username, join date, stats and spots - never the e-mail
+GET {{GoldenSpot.Api_HostAddress}}/api/users/1
+Accept: application/json
+
 ### My spots (auth), newest first
 GET {{GoldenSpot.Api_HostAddress}}/api/spots/mine
 Authorization: Bearer {{token}}

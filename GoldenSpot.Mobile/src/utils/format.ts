@@ -70,3 +70,8 @@ export function formatDistance(km: number): string {
   if (km < 100) return `${km.toFixed(1).replace('.', ',')} km`;
   return `${Math.round(km)} km`;
 }
+
+/** "11 grudnia 2026" from an ISO timestamp (join date, last spot), in the phone's time zone. */
+export function formatDayLong(iso: IsoDateTime): string {
+  return new Date(iso).toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' });
+}

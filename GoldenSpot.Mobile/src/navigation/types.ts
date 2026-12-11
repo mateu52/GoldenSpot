@@ -6,17 +6,30 @@ import type { PhotoSpotResponse } from '../api/types';
 
 /** `spot` (if passed from a list) is shown immediately while the fresh copy loads. */
 export type SpotDetailsParams = { spotId: number; spot?: PhotoSpotResponse };
+/** `username` (if known) is used as the title before the profile loads. */
+export type UserProfileParams = { userId: number; username?: string };
+
+/**
+ * Screens mounted in both the Spots and the Profile stack. They open each other with `push`
+ * (spot -> author -> spot -> ...), so "back" walks the chain in order.
+ */
+export type SharedStackParamList = {
+  SpotDetails: SpotDetailsParams;
+  UserProfile: UserProfileParams;
+};
 
 export type SpotsStackParamList = {
   /** `refreshAt` (any new value) makes the list reload, e.g. after a spot was added. */
   SpotsList: { refreshAt?: number } | undefined;
   SpotDetails: SpotDetailsParams;
+  UserProfile: UserProfileParams;
 };
 
 export type ProfileStackParamList = {
   /** `notice` is shown as a success banner, e.g. after changing the username; `noticeAt` makes a repeat visible. */
   ProfileHome: { notice?: string; noticeAt?: number } | undefined;
   SpotDetails: SpotDetailsParams;
+  UserProfile: UserProfileParams;
   EditUsername: undefined;
   ChangePassword: undefined;
 };
@@ -37,7 +50,13 @@ export type ProfileStackScreenProps<T extends keyof ProfileStackParamList> = Com
   BottomTabScreenProps<RootTabParamList>
 >;
 
-/** SpotDetailsScreen is mounted in both the Spots and the Profile stack. */
-export type SpotDetailsScreenProps = NativeStackScreenProps<{ SpotDetails: SpotDetailsParams }, 'SpotDetails'>;
+/** Props of a screen from SharedStackParamList; it can also switch tabs (e.g. to the own profile). */
+export type SharedScreenProps<T extends keyof SharedStackParamList> = CompositeScreenProps<
+  NativeStackScreenProps<SharedStackParamList, T>,
+  BottomTabScreenProps<RootTabParamList>
+>;
+
+export type SpotDetailsScreenProps = SharedScreenProps<'SpotDetails'>;
+export type UserProfileScreenProps = SharedScreenProps<'UserProfile'>;
 
 export type RootTabScreenProps<T extends keyof RootTabParamList> = BottomTabScreenProps<RootTabParamList, T>;

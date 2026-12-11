@@ -7,11 +7,12 @@ import { getErrorMessage, profileApi, spotsApi } from '../api/client';
 import type { PhotoSpotResponse, ProfileResponse } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import SpotRow from '../components/SpotRow';
-import { Button, CenteredMessage, ErrorBox, type IconName } from '../components/ui';
+import { Avatar, ProfileStatsGrid } from '../components/ProfileParts';
+import { Button, CenteredMessage, ErrorBox } from '../components/ui';
 import { API_BASE_URL } from '../config';
 import type { ProfileStackScreenProps } from '../navigation/types';
 import { colors, radius, spacing } from '../theme';
-import { timeOfDayLabels } from '../utils/format';
+import { formatDayLong } from '../utils/format';
 import AuthScreen from './AuthScreen';
 
 type Props = ProfileStackScreenProps<'ProfileHome'>;
@@ -29,9 +30,6 @@ export default function ProfileScreen(props: Props) {
 
   return session ? <ProfileHome {...props} /> : <AuthScreen />;
 }
-
-const formatDay = (iso: string) =>
-  new Date(iso).toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' });
 
 function ProfileHome({ navigation, route }: Props) {
   const { session, logout } = useAuth();
@@ -100,9 +98,7 @@ function ProfileHome({ navigation, route }: Props) {
         </View>
       )}
 
-      <View style={styles.avatar}>
-        <Text style={styles.avatarText}>{session.username.slice(0, 1).toUpperCase()}</Text>
-      </View>
+      <Avatar username={session.username} />
       <Text style={styles.username}>@{session.username}</Text>
       <Text style={styles.email}>{session.email}</Text>
       {session.isAdmin && (
@@ -111,7 +107,7 @@ function ProfileHome({ navigation, route }: Props) {
           <Text style={styles.adminText}>Administrator</Text>
         </View>
       )}
-      {profile && <Text style={styles.joined}>Dołączył(a) {formatDay(profile.createdAt)}</Text>}
+      {profile && <Text style={styles.joined}>Dołączył(a) {formatDayLong(profile.createdAt)}</Text>}
 
       {error && (
         <View style={styles.errorBlock}>
@@ -121,17 +117,7 @@ function ProfileHome({ navigation, route }: Props) {
       )}
 
       {stats ? (
-        <View style={styles.stats}>
-          <Stat icon="location-outline" label="Spoty" value={String(stats.spotsCount)} />
-          <Stat icon="image-outline" label="Ze zdjęciem" value={String(stats.spotsWithPhotoCount)} />
-          <Stat icon="pricetags-outline" label="Tagi" value={String(stats.tagsCount)} />
-          <Stat
-            icon="sunny-outline"
-            label="Ulubiona pora"
-            value={stats.favoriteTimeOfDay ? timeOfDayLabels[stats.favoriteTimeOfDay] : '—'}
-          />
-          <Stat icon="calendar-outline" label="Ostatni spot" value={stats.lastSpotAt ? formatDay(stats.lastSpotAt) : '—'} />
-        </View>
+        <ProfileStatsGrid stats={stats} />
       ) : (
         !error && <ActivityIndicator color={colors.gold} style={{ marginVertical: spacing.lg }} />
       )}
@@ -192,18 +178,6 @@ function ProfileHome({ navigation, route }: Props) {
   );
 }
 
-function Stat({ icon, label, value }: { icon: IconName; label: string; value: string }) {
-  return (
-    <View style={styles.stat}>
-      <Ionicons name={icon} size={16} color={colors.gold} />
-      <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
-        {value}
-      </Text>
-      <Text style={styles.statLabel}>{label}</Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
   content: { padding: spacing.lg, paddingBottom: spacing.xxl, flexGrow: 1 },
@@ -217,19 +191,6 @@ const styles = StyleSheet.create({
     padding: spacing.md,
   },
   noticeText: { color: colors.text, fontSize: 14, flex: 1 },
-  avatar: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    backgroundColor: colors.goldSoft,
-    borderWidth: 2,
-    borderColor: colors.gold,
-    alignItems: 'center',
-    justifyContent: 'center',
-    alignSelf: 'center',
-    marginTop: spacing.sm,
-  },
-  avatarText: { color: colors.gold, fontSize: 36, fontWeight: '800' },
   username: { color: colors.text, fontSize: 22, fontWeight: '700', textAlign: 'center' },
   email: { color: colors.textMuted, fontSize: 14, textAlign: 'center', marginTop: -spacing.sm },
   adminBadge: {
@@ -245,19 +206,6 @@ const styles = StyleSheet.create({
   adminText: { color: colors.gold, fontSize: 12, fontWeight: '700', letterSpacing: 0.5 },
   joined: { color: colors.textFaint, fontSize: 12, textAlign: 'center' },
   errorBlock: { gap: spacing.sm },
-  stats: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
-  stat: {
-    flexGrow: 1,
-    flexBasis: '30%',
-    alignItems: 'center',
-    gap: 2,
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.sm,
-  },
-  statValue: { color: colors.text, fontSize: 16, fontWeight: '700' },
-  statLabel: { color: colors.textFaint, fontSize: 11 },
   actions: { flexDirection: 'row', gap: spacing.md },
   action: { flex: 1 },
   sectionTitle: { color: colors.text, fontSize: 18, fontWeight: '700', marginTop: spacing.md },

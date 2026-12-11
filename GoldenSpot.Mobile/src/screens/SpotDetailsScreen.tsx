@@ -117,6 +117,14 @@ export default function SpotDetailsScreen({ route, navigation }: SpotDetailsScre
 
   const image = imageSource(spot.imageUrl);
   const canChangePhoto = !!session && (session.userId === spot.authorId || session.isAdmin === true);
+  const isOwnSpot = session?.userId === spot.authorId;
+
+  // Own nick: the Profile tab (pop: true goes back to ProfileHome if this screen is in that stack).
+  // Someone else's: push their public profile, so "back" returns to this spot.
+  const openAuthor = () => {
+    if (isOwnSpot) navigation.navigate('ProfileTab', { screen: 'ProfileHome', pop: true });
+    else navigation.push('UserProfile', { userId: spot.authorId, username: spot.authorUsername });
+  };
 
   return (
     <ScrollView
@@ -166,8 +174,22 @@ export default function SpotDetailsScreen({ route, navigation }: SpotDetailsScre
 
       <View style={styles.titleBlock}>
         <Text style={styles.title}>{spot.title}</Text>
+        <Pressable
+          onPress={openAuthor}
+          hitSlop={8}
+          accessibilityRole="link"
+          accessibilityLabel={isOwnSpot ? 'Twój profil' : `Profil użytkownika ${spot.authorUsername}`}
+          style={({ pressed }) => [styles.author, pressed && { opacity: 0.7 }]}
+        >
+          <Ionicons name="person-circle-outline" size={18} color={colors.gold} />
+          <Text style={styles.authorText}>
+            @{spot.authorUsername}
+            {isOwnSpot && <Text style={styles.authorYou}> (Ty)</Text>}
+          </Text>
+          <Ionicons name="chevron-forward" size={14} color={colors.gold} />
+        </Pressable>
         <Text style={styles.meta}>
-          @{spot.authorUsername} · {spot.latitude.toFixed(4)}, {spot.longitude.toFixed(4)}
+          {spot.latitude.toFixed(4)}, {spot.longitude.toFixed(4)}
         </Text>
         {spot.tags.length > 0 && (
           <View style={styles.tags}>
@@ -382,6 +404,9 @@ const styles = StyleSheet.create({
   titleBlock: { gap: spacing.sm },
   title: { color: colors.text, fontSize: 26, fontWeight: '800', letterSpacing: -0.3 },
   meta: { color: colors.textMuted, fontSize: 13 },
+  author: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, alignSelf: 'flex-start' },
+  authorText: { color: colors.gold, fontSize: 15, fontWeight: '600' },
+  authorYou: { color: colors.textMuted, fontWeight: '400' },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs + 2 },
   body: { color: colors.text, fontSize: 15, lineHeight: 22 },
   muted: { color: colors.textMuted, fontSize: 14, lineHeight: 20, flexShrink: 1 },

@@ -72,6 +72,16 @@ export interface ProfileResponse {
   stats: ProfileStats;
 }
 
+/** GET /api/users/{id}: a public profile (never contains the e-mail). */
+export interface PublicProfileResponse {
+  userId: number;
+  username: string;
+  createdAt: IsoDateTime;
+  stats: ProfileStats;
+  /** Newest first. */
+  spots: PhotoSpotResponse[];
+}
+
 export interface UpdateUsernameRequest {
   username: string;
 }

@@ -18,6 +18,9 @@ public interface IProfileService
 {
     Task<ProfileResponse?> GetAsync(int userId, CancellationToken ct);
 
+    /// <summary>The public profile of any user (no e-mail), with their spots newest first; null if not found.</summary>
+    Task<PublicProfileResponse?> GetPublicAsync(int userId, CancellationToken ct);
+
     /// <summary>Renames the user and returns a new token (the username is a JWT claim).</summary>
     Task<(AuthResponse? Response, ProfileError Error)> ChangeUsernameAsync(int userId, string username, CancellationToken ct);
 
@@ -29,7 +32,11 @@ public interface IProfileService
         int userId, string currentPassword, string newPassword, CancellationToken ct);
 }
 
-public class ProfileService(AppDbContext db, ITokenService tokenService, ISecurityStampValidator stamps) : IProfileService
+public class ProfileService(
+    AppDbContext db,
+    ITokenService tokenService,
+    ISecurityStampValidator stamps,
+    IPhotoSpotService spotService) : IProfileService
 {
     public async Task<ProfileResponse?> GetAsync(int userId, CancellationToken ct)
     {
@@ -37,8 +44,30 @@ public class ProfileService(AppDbContext db, ITokenService tokenService, ISecuri
         if (user is null)
             return null;
 
+        var stats = await GetStatsAsync(userId, ct);
+        return new ProfileResponse(user.Id, user.Username, user.Email, tokenService.IsAdmin(user), user.CreatedAt, stats);
+    }
+
+    public async Task<PublicProfileResponse?> GetPublicAsync(int userId, CancellationToken ct)
+    {
+        // Only the public columns are read, so private data can't leak into the response by mistake.
+        var user = await db.Users.AsNoTracking()
+            .Where(u => u.Id == userId)
+            .Select(u => new { u.Id, u.Username, u.CreatedAt })
+            .FirstOrDefaultAsync(ct);
+        if (user is null)
+            return null;
+
+        var stats = await GetStatsAsync(userId, ct);
+        var spots = await spotService.GetByAuthorAsync(userId, ct);
+        return new PublicProfileResponse(user.Id, user.Username, user.CreatedAt, stats, spots);
+    }
+
+    /// <summary>Statistics of a user's spots, shared by the private and the public profile.</summary>
+    private async Task<ProfileStats> GetStatsAsync(int userId, CancellationToken ct)
+    {
         var spots = db.PhotoSpots.AsNoTracking().Where(s => s.UserId == userId);
-        var stats = new ProfileStats(
+        return new ProfileStats(
             SpotsCount: await spots.CountAsync(ct),
             SpotsWithPhotoCount: await spots.CountAsync(s => s.ImageUrl != null && s.ImageUrl != "", ct),
             TagsCount: await spots.SelectMany(s => s.Tags).Select(t => t.Id).Distinct().CountAsync(ct),
@@ -49,8 +78,6 @@ public class ProfileService(AppDbContext db, ITokenService tokenService, ISecuri
                 .Select(g => (TimeOfDay?)g.Key)
                 .FirstOrDefaultAsync(ct),
             LastSpotAt: await spots.MaxAsync(s => (DateTime?)s.CreatedAt, ct));
-
-        return new ProfileResponse(user.Id, user.Username, user.Email, tokenService.IsAdmin(user), user.CreatedAt, stats);
     }
 
     public async Task<(AuthResponse? Response, ProfileError Error)> ChangeUsernameAsync(

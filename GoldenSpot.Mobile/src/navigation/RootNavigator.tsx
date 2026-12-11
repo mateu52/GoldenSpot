@@ -8,6 +8,7 @@ import EditUsernameScreen from '../screens/EditUsernameScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import SpotDetailsScreen from '../screens/SpotDetailsScreen';
 import SpotsListScreen from '../screens/SpotsListScreen';
+import UserProfileScreen from '../screens/UserProfileScreen';
 import { colors } from '../theme';
 import type { ProfileStackParamList, RootTabParamList, SpotsStackParamList } from './types';
 
@@ -27,6 +28,11 @@ const spotDetailsOptions = ({ route }: { route: { params: { spot?: { title: stri
   title: route.params.spot?.title ?? 'Spot',
 });
 
+// The screen sets the real "@username" once loaded (the param is missing when opened by id only).
+const userProfileOptions = ({ route }: { route: { params: { username?: string } } }) => ({
+  title: route.params.username ? `@${route.params.username}` : 'Profil użytkownika',
+});
+
 function SpotsStack() {
   return (
     <SpotsStackNav.Navigator screenOptions={stackScreenOptions}>
@@ -36,6 +42,7 @@ function SpotsStack() {
         component={SpotDetailsScreen}
         options={(props) => ({ ...spotDetailsOptions(props), headerBackTitle: 'Spoty' })}
       />
+      <SpotsStackNav.Screen name="UserProfile" component={UserProfileScreen} options={userProfileOptions} />
     </SpotsStackNav.Navigator>
   );
 }
@@ -49,6 +56,7 @@ function ProfileStack() {
         component={SpotDetailsScreen}
         options={(props) => ({ ...spotDetailsOptions(props), headerBackTitle: 'Profil' })}
       />
+      <ProfileStackNav.Screen name="UserProfile" component={UserProfileScreen} options={userProfileOptions} />
       <ProfileStackNav.Screen name="EditUsername" component={EditUsernameScreen} options={{ title: 'Zmień nick' }} />
       <ProfileStackNav.Screen name="ChangePassword" component={ChangePasswordScreen} options={{ title: 'Zmień hasło' }} />
     </ProfileStackNav.Navigator>

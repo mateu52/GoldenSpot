@@ -14,6 +14,7 @@ import type {
   PhotoSpotResponse,
   ProblemDetails,
   ProfileResponse,
+  PublicProfileResponse,
   RegisterRequest,
   UpdateUsernameRequest,
   UserResponse,
@@ -107,6 +108,11 @@ export const authApi = {
     http.post<AuthResponse>('/api/auth/register', body).then((r) => r.data),
   /** Checks the stored token (401 if it no longer works) and returns a fresh `isAdmin`. */
   me: () => http.get<UserResponse>('/api/auth/me').then((r) => r.data),
+};
+
+/** Public profiles of other users (no login needed). */
+export const usersApi = {
+  get: (id: number) => http.get<PublicProfileResponse>(`/api/users/${id}`).then((r) => r.data),
 };
 
 /**
