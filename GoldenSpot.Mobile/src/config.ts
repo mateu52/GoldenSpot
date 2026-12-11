@@ -12,8 +12,8 @@ import { Platform } from 'react-native';
  *
  * EXPO_PUBLIC_API_URL (e.g. in GoldenSpot.Mobile/.env.local) overrides both, without code edits.
  */
-const API_TARGET = 'emulator' as 'emulator' | 'device';
-const DEV_MACHINE_LAN_IP = '192.168.1.100';
+const API_TARGET = 'device';
+const DEV_MACHINE_LAN_IP = '192.168.0.235';
 const API_PORT = 5109;
 
 function resolveApiBaseUrl(): string {
