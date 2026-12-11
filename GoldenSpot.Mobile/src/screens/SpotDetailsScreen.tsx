@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { getErrorMessage, imageSource, spotsApi } from '../api/client';
 import type { ConditionsResponse, GoldenHourWeatherResponse, PhotoSpotResponse, TimeWindow } from '../api/types';
@@ -11,6 +11,7 @@ import { refreshSpotsList } from '../navigation/refreshSpotsList';
 import type { SpotDetailsScreenProps } from '../navigation/types';
 import { colors, radius, ratingColors, ratingLabels, spacing } from '../theme';
 import { addDays, formatClock, formatDate, formatTimeSpan, formatWindow, timeOfDayLabels } from '../utils/format';
+import { confirmDestructive } from '../utils/confirm';
 import { pickPhoto, type PhotoSource } from '../utils/photoPicker';
 
 type Day = 'today' | 'tomorrow';
@@ -139,15 +140,13 @@ export default function SpotDetailsScreen({ route, navigation }: SpotDetailsScre
   };
 
   const confirmDelete = () =>
-    Alert.alert(
+    confirmDestructive(
       'Usunąć spot?',
       isOwnSpot
         ? `„${spot.title}” zostanie usunięty razem ze zdjęciem. Tej operacji nie da się cofnąć.`
         : `„${spot.title}” użytkownika @${spot.authorUsername} zostanie usunięty razem ze zdjęciem (jako administrator). Tej operacji nie da się cofnąć.`,
-      [
-        { text: 'Anuluj', style: 'cancel' },
-        { text: 'Usuń', style: 'destructive', onPress: deleteSpot },
-      ],
+      'Usuń',
+      deleteSpot,
     );
 
   // Own nick: the Profile tab (pop: true goes back to ProfileHome if this screen is in that stack).

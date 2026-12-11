@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import axios from 'axios';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
 import { adminApi, getErrorMessage } from '../api/client';
 import type { AdminUserResponse } from '../api/types';
@@ -10,6 +10,7 @@ import { AdminBadge } from '../components/ProfileParts';
 import { Button, CenteredMessage, ErrorBox, TextField } from '../components/ui';
 import type { ProfileStackScreenProps } from '../navigation/types';
 import { colors, radius, spacing } from '../theme';
+import { confirmDestructive } from '../utils/confirm';
 import { formatDayLong } from '../utils/format';
 
 /** "1 spot", "3 spoty", "5 spotów", "22 spoty" (Polish plural). */
@@ -23,6 +24,9 @@ function spotsLabel(n: number): string {
 function errorMessage(e: unknown): string {
   // 403: the account is no longer in Admin:Emails (the server checks it live).
   if (axios.isAxiosError(e) && e.response?.status === 403) return 'Brak uprawnień do tej operacji.';
+  // The route is missing: the API runs a version from before the admin panel and needs a restart.
+  if (axios.isAxiosError(e) && e.response?.status === 404 && e.config?.url?.startsWith('/api/admin/users') && e.config.method === 'get')
+    return 'Serwer nie ma jeszcze panelu administratora. Zrestartuj API (dotnet run), żeby wczytało nową wersję.';
   return getErrorMessage(e);
 }
 
@@ -79,13 +83,11 @@ export default function AdminUsersScreen({ navigation }: ProfileStackScreenProps
   };
 
   const confirmDelete = (user: AdminUserResponse) =>
-    Alert.alert(
+    confirmDestructive(
       'Usunąć konto?',
       `Konto @${user.username} i ${user.spotsCount === 0 ? 'jego dane' : `jego ${spotsLabel(user.spotsCount)} ze zdjęciami`} zostaną usunięte. Tej operacji nie da się cofnąć.`,
-      [
-        { text: 'Anuluj', style: 'cancel' },
-        { text: 'Usuń konto', style: 'destructive', onPress: () => deleteUser(user) },
-      ],
+      'Usuń konto',
+      () => deleteUser(user),
     );
 
   if (!users) {
