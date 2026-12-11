@@ -1,0 +1,19 @@
+# Only GoldenSpot.Api is needed to build the image.
+.git
+.gitignore
+.vs
+.vscode
+.idea
+**/bin
+**/obj
+**/*.user
+**/node_modules
+GoldenSpot.Mobile
+docker-compose.yml
+CLAUDE.md
+# Secrets and local data never go into the image.
+**/appsettings.Development.json
+**/.env
+**/.env.*
+GoldenSpot.Api/wwwroot/uploads/*
+!GoldenSpot.Api/wwwroot/uploads/.gitkeep

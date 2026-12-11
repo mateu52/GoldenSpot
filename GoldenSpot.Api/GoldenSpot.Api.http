@@ -175,3 +175,6 @@ Content-Type: application/json
 ### Delete a comment (its author, the spot's author or an admin; 403 otherwise)
 DELETE {{GoldenSpot.Api_HostAddress}}/api/spots/7/comments/1
 Authorization: Bearer {{token}}
+
+### Health check (Railway healthcheckPath): 200 when the database answers, 503 otherwise
+GET {{GoldenSpot.Api_HostAddress}}/health

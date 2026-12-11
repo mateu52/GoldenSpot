@@ -6,9 +6,10 @@ using Microsoft.EntityFrameworkCore;
 namespace GoldenSpot.Api.Data;
 
 /// <summary>
-/// Development-only sample data: the "explorer" user, 10 real photo spots in Poland (below) and
+/// Sample data: the "explorer" user, 10 real photo spots in Poland (below) and
 /// 100 iconic spots across Europe (<c>Data/SeedSpotsEurope.json</c>, embedded in the assembly).
-/// Runs from Program.cs on every Development start:
+/// Runs from Program.cs at every start in Development, and in other environments (e.g. Railway) when
+/// <c>Seed:ExplorerPassword</c> is set:
 /// <list type="bullet">
 /// <item>explorer's password comes from the <c>Seed:ExplorerPassword</c> setting (appsettings.Development.json,
 /// not in Git). Without it, a missing explorer account and its spots are not created,</item>

@@ -8,6 +8,7 @@ using GoldenSpot.Api.Options;
 using GoldenSpot.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
@@ -15,6 +16,10 @@ using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Hosting platforms (Railway, Render, Heroku) tell the app which port to listen on through PORT.
+if (int.TryParse(Environment.GetEnvironmentVariable("PORT"), out var platformPort) && platformPort > 0)
+    builder.WebHost.UseUrls($"http://0.0.0.0:{platformPort}");
 
 // Static files: uploaded spot photos live in wwwroot/uploads and are served as /uploads/{name}.
 // If wwwroot doesn't exist when the host starts, ASP.NET Core leaves WebRootPath unset and serves
@@ -24,9 +29,13 @@ Directory.CreateDirectory(Path.Combine(webRootPath, ImageStorageService.UploadsF
 builder.Environment.WebRootPath = webRootPath;
 builder.Environment.WebRootFileProvider = new PhysicalFileProvider(webRootPath);
 
-// Database
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
+// Database: ConnectionStrings:DefaultConnection, or the platform's DATABASE_URL (postgres://user:pass@host:port/db).
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+if (string.IsNullOrWhiteSpace(connectionString) && builder.Configuration["DATABASE_URL"] is { Length: > 0 } databaseUrl)
+    connectionString = DatabaseUrl.ToNpgsqlConnectionString(databaseUrl);
+if (string.IsNullOrWhiteSpace(connectionString))
+    throw new InvalidOperationException("Set ConnectionStrings:DefaultConnection or DATABASE_URL.");
+builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
 
 // JWT authentication
 builder.Services.AddOptions<JwtOptions>()
@@ -134,6 +143,15 @@ builder.Services.AddControllers()
 
 builder.Services.AddProblemDetails();
 
+// Behind a TLS-terminating proxy (Railway): trust X-Forwarded-Proto/-For, so the app sees https and
+// the client's IP. The proxy's address isn't known in advance, hence the cleared lists.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 // CORS for the Expo dev tooling (Expo web on :8081, browser-based debuggers). Native Android/iOS
 // requests don't use CORS at all, so this only matters for browser origins. Development only.
 const string DevCorsPolicy = "DevCors";
@@ -151,22 +169,41 @@ builder.Services.AddOpenApi(options =>
 
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment())
+using (var scope = app.Services.CreateScope())
 {
-    // Sample data: user "explorer", 10 Polish spots when the database is (almost) empty, 100 European spots once.
-    // A failure (e.g. migrations not applied yet) is logged and doesn't stop the API.
-    using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    var seedLogger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
-    var seeded = false;
-    try
+    var startupLogger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+
+    // Apply pending EF Core migrations (an empty database gets all tables). Outside Development a failure
+    // stops the app, so the platform marks the deployment as failed; in Development it is only logged.
+    if (app.Configuration.GetValue("Database:MigrateOnStartup", true))
     {
-        await DbSeeder.SeedAsync(db, seedLogger, app.Configuration["Seed:ExplorerPassword"]);
-        seeded = true;
+        try
+        {
+            await db.Database.MigrateAsync();
+        }
+        catch (Exception ex) when (app.Environment.IsDevelopment())
+        {
+            startupLogger.LogError(ex, "Applying database migrations failed");
+        }
     }
-    catch (Exception ex)
+
+    // Sample data: user "explorer", 10 Polish spots when the database is (almost) empty, 100 European spots
+    // once. Always in Development; elsewhere only when Seed:ExplorerPassword is set (e.g. Seed__ExplorerPassword
+    // on Railway). A failure is logged and doesn't stop the API.
+    var explorerPassword = app.Configuration["Seed:ExplorerPassword"];
+    var seeded = false;
+    if (app.Environment.IsDevelopment() || !string.IsNullOrWhiteSpace(explorerPassword))
     {
-        seedLogger.LogError(ex, "Database seeding failed. Did you run 'dotnet ef database update'?");
+        try
+        {
+            await DbSeeder.SeedAsync(db, startupLogger, explorerPassword);
+            seeded = true;
+        }
+        catch (Exception ex)
+        {
+            startupLogger.LogError(ex, "Database seeding failed. Are the migrations applied?");
+        }
     }
 
     // Seed photos (over 100 downloads on the first start) are stored in the background, so the API
@@ -184,7 +221,7 @@ if (app.Environment.IsDevelopment())
             {
                 // Wikimedia asks automated clients for a descriptive User-Agent.
                 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("GoldenSpotDevSeeder/1.0 (development sample data)");
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("GoldenSpotSeeder/1.0 (sample data)");
                 await DbSeeder.StoreSeedPhotosLocallyAsync(
                     photoScope.ServiceProvider.GetRequiredService<AppDbContext>(), logger, webRoot, http, stopping);
             }
@@ -197,7 +234,10 @@ if (app.Environment.IsDevelopment())
             }
         });
     }
+}
 
+if (app.Environment.IsDevelopment())
+{
     app.MapOpenApi();                 // /openapi/v1.json
     app.MapScalarApiReference(o =>    // /scalar/v1
     {
@@ -206,6 +246,8 @@ if (app.Environment.IsDevelopment())
     });
 }
 
+app.UseForwardedHeaders();
+
 if (app.Environment.IsDevelopment())
 {
     app.UseCors(DevCorsPolicy);
@@ -213,8 +255,11 @@ if (app.Environment.IsDevelopment())
 else
 {
     // In Development the mobile app talks plain HTTP (10.0.2.2 / LAN IP), and a redirect to
-    // https://localhost would be unreachable from the emulator or phone.
-    app.UseHttpsRedirection();
+    // https://localhost would be unreachable from the emulator or phone. /health is exempt: the
+    // platform's health check calls the container over plain HTTP, without the proxy's headers.
+    app.UseWhen(
+        context => !context.Request.Path.StartsWithSegments("/health"),
+        branch => branch.UseHttpsRedirection());
 }
 
 app.UseStaticFiles();   // /uploads/... (public, no auth)
@@ -223,5 +268,26 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+
+// Health check for the hosting platform (Railway healthcheckPath): 200 when the database answers, else 503.
+app.MapGet("/health", async (AppDbContext db, CancellationToken ct) =>
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        bool databaseUp;
+        try
+        {
+            databaseUp = await db.Database.CanConnectAsync(timeout.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            databaseUp = false;
+        }
+        return databaseUp
+            ? Results.Ok(new { status = "ok" })
+            : Results.Json(new { status = "database unavailable" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    })
+    .AllowAnonymous()
+    .ExcludeFromDescription();
 
 app.Run();
