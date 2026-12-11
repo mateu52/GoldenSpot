@@ -111,7 +111,10 @@ if (app.Environment.IsDevelopment())
     var seedLogger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
     try
     {
-        await DbSeeder.SeedAsync(db, seedLogger);
+        // Wikimedia asks automated clients for a descriptive User-Agent.
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("GoldenSpotDevSeeder/1.0 (development sample data)");
+        await DbSeeder.SeedAsync(db, seedLogger, app.Environment.WebRootPath, http);
     }
     catch (Exception ex)
     {

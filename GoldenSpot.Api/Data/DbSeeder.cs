@@ -9,7 +9,9 @@ namespace GoldenSpot.Api.Data;
 /// <list type="bullet">
 /// <item>explorer's seed spots (matched by title) with an empty ImageUrl get their photo,</item>
 /// <item>while the PhotoSpots table has fewer than <see cref="MinSpotCount"/> rows, missing seed spots
-/// are added (the user and tags are reused, spots already present are skipped).</item>
+/// are added (the user and tags are reused, spots already present are skipped),</item>
+/// <item>explorer's spots that still point at the remote seed photo get a local copy in
+/// <c>wwwroot/uploads/seed-NN.jpg</c> (see <see cref="StoreSeedPhotosLocallyAsync"/>).</item>
 /// </list>
 /// </summary>
 public static class DbSeeder
@@ -33,8 +35,8 @@ public static class DbSeeder
     // Coordinates point at the shooting position (pier, viewpoint, bank across the river), not
     // necessarily at the subject itself.
     // Photos: 1280 px thumbnails from Wikimedia Commons (free licenses; author and license on the
-    // linked file page). Wikimedia answers 403 to requests without a descriptive User-Agent, so the
-    // app sends one for remote images (see imageSource() in the mobile api/client.ts).
+    // linked file page). They are downloaded once into wwwroot/uploads and served by the API, because
+    // Wikimedia rate-limits hotlinked images (429), so phones often got no photo at all.
     private static readonly SeedSpot[] Spots =
     [
         new("Jezioro Paprocańskie – Molo",
@@ -109,7 +111,14 @@ public static class DbSeeder
             "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/82/Panorama_of_Malbork_Castle%2C_part_4.jpg/1280px-Panorama_of_Malbork_Castle%2C_part_4.jpg"),
     ];
 
-    public static async Task SeedAsync(AppDbContext db, ILogger logger, CancellationToken ct = default)
+    public static async Task SeedAsync(
+        AppDbContext db, ILogger logger, string webRootPath, HttpClient http, CancellationToken ct = default)
+    {
+        await AddSpotsAndPhotoUrlsAsync(db, logger, ct);
+        await StoreSeedPhotosLocallyAsync(db, logger, webRootPath, http, ct);
+    }
+
+    private static async Task AddSpotsAndPhotoUrlsAsync(AppDbContext db, ILogger logger, CancellationToken ct)
     {
         var explorer = await db.Users.FirstOrDefaultAsync(
             u => u.Email == ExplorerEmail || u.Username.ToLower() == ExplorerUsername, ct);
@@ -156,6 +165,85 @@ public static class DbSeeder
         logger.LogInformation(
             "Seed: added {Added} spots and filled {Images} missing photos for '{Username}' (password: {Password})",
             added, imagesFilled, ExplorerUsername, ExplorerPassword);
+    }
+
+    /// <summary>
+    /// Downloads the remote photo of every explorer seed spot that still uses it into
+    /// <c>wwwroot/uploads/seed-NN.jpg</c> and points ImageUrl at that file. Photos that a user replaced
+    /// are left alone. A failed download keeps the remote URL and is retried at the next start.
+    /// </summary>
+    private static async Task StoreSeedPhotosLocallyAsync(
+        AppDbContext db, ILogger logger, string webRootPath, HttpClient http, CancellationToken ct)
+    {
+        var remoteUrls = Spots.Select(s => s.ImageUrl).ToList();
+        var spots = await db.PhotoSpots
+            .Where(s => s.User.Email == ExplorerEmail && s.ImageUrl != null && remoteUrls.Contains(s.ImageUrl))
+            .ToListAsync(ct);
+        if (spots.Count == 0)
+            return;
+
+        var directory = Path.Combine(webRootPath, "uploads");
+        Directory.CreateDirectory(directory);
+
+        var stored = 0;
+        foreach (var spot in spots)
+        {
+            var index = remoteUrls.IndexOf(spot.ImageUrl!) + 1;
+            var fileName = $"seed-{index:00}.jpg";
+            var path = Path.Combine(directory, fileName);
+
+            if (!File.Exists(path) && !await DownloadJpegAsync(http, spot.ImageUrl!, path, logger, ct))
+                continue;
+
+            spot.ImageUrl = $"/uploads/{fileName}";
+            stored++;
+        }
+
+        if (stored > 0)
+            await db.SaveChangesAsync(ct);
+        logger.LogInformation("Seed photos: {Stored} of {Total} stored locally in wwwroot/uploads", stored, spots.Count);
+    }
+
+    /// <summary>Downloads a JPEG, retrying on 429/5xx with a growing pause. Returns false (and logs) on failure.</summary>
+    private static async Task<bool> DownloadJpegAsync(HttpClient http, string url, string path, ILogger logger, CancellationToken ct)
+    {
+        for (var attempt = 1; attempt <= 4; attempt++)
+        {
+            try
+            {
+                using var response = await http.GetAsync(url, ct);
+                if ((int)response.StatusCode == 429 || (int)response.StatusCode >= 500)
+                {
+                    var wait = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(3 * attempt);
+                    logger.LogDebug("Seed photo {Url}: HTTP {Status}, retrying in {Wait}", url, (int)response.StatusCode, wait);
+                    await Task.Delay(wait < TimeSpan.FromSeconds(30) ? wait : TimeSpan.FromSeconds(30), ct);
+                    continue;
+                }
+                if (!response.IsSuccessStatusCode)
+                {
+                    logger.LogWarning("Seed photo {Url}: HTTP {Status}", url, (int)response.StatusCode);
+                    return false;
+                }
+
+                var bytes = await response.Content.ReadAsByteArrayAsync(ct);
+                if (bytes.Length < 3 || bytes[0] != 0xFF || bytes[1] != 0xD8 || bytes[2] != 0xFF)
+                {
+                    logger.LogWarning("Seed photo {Url}: response is not a JPEG", url);
+                    return false;
+                }
+
+                await File.WriteAllBytesAsync(path, bytes, ct);
+                return true;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                logger.LogDebug(ex, "Seed photo {Url}: attempt {Attempt} failed", url, attempt);
+                await Task.Delay(TimeSpan.FromSeconds(2 * attempt), ct);
+            }
+        }
+
+        logger.LogWarning("Seed photo {Url}: giving up, the remote URL stays and will be retried at the next start", url);
+        return false;
     }
 
     /// <summary>Adds the seed spots explorer doesn't have yet; <paramref name="tags"/> holds existing tags by name.</summary>
