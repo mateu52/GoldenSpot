@@ -14,6 +14,8 @@ import { Platform } from 'react-native';
  *                 dotnet run --project GoldenSpot.Api --launch-profile lan
  *
  * EXPO_PUBLIC_API_URL (e.g. in GoldenSpot.Mobile/.env.local) overrides both, without code edits.
+ * EAS builds set it in eas.json (preview: https://goldenspot-api.onrender.com), so they never
+ * use the local addresses below.
  */
 const API_TARGET: 'emulator' | 'device' = 'emulator';
 const DEV_MACHINE_LAN_IP = '192.168.0.100'; // your computer's Wi-Fi IPv4 address
@@ -30,4 +32,3 @@ function resolveApiBaseUrl(): string {
 }
 
 export const API_BASE_URL = resolveApiBaseUrl();
-export const API_TIMEOUT_MS = 15_000;

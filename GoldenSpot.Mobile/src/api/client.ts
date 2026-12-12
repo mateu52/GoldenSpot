@@ -1,7 +1,7 @@
 import axios, { AxiosError } from 'axios';
 import { Platform, type ImageURISource } from 'react-native';
 
-import { API_BASE_URL, API_TIMEOUT_MS } from '../config';
+import { API_BASE_URL } from '../config';
 import type {
   AdminUserResponse,
   AuthResponse,
@@ -23,6 +23,10 @@ import type {
   UpdateUsernameRequest,
   UserResponse,
 } from './types';
+
+// Generous on purpose: the hosted API (Render free instance) sleeps when idle, and the first
+// request after that waits ~30–40 s for it to wake up.
+const API_TIMEOUT_MS = 60_000;
 
 export const http = axios.create({
   baseURL: API_BASE_URL,

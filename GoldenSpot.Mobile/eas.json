@@ -10,7 +10,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "http://192.168.0.235:5109"
+        "EXPO_PUBLIC_API_URL": "https://goldenspot-api.onrender.com"
       }
     },
     "production": {
