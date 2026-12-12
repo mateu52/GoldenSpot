@@ -18,7 +18,22 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ...(config as ExpoConfig),
     plugins: [
       ...(config.plugins ?? []),
-      ['expo-build-properties', { android: { usesCleartextTraffic: !isProduction } }],
+      [
+        'expo-build-properties',
+        {
+          android: {
+            usesCleartextTraffic: !isProduction,
+            // R8 in release builds stripped Room's generated WorkDatabase_Impl (WorkManager, pulled in
+            // by react-native-maps), so the APK crashed at start in androidx.startup.InitializationProvider:
+            // "Failed to create an instance of class androidx.work.impl.WorkDatabase". Room finds these
+            // classes by reflection, so keep them.
+            extraProguardRules: [
+              '-keep class androidx.work.impl.WorkDatabase_Impl { *; }',
+              '-keep class * extends androidx.room.RoomDatabase { <init>(); }',
+            ].join('\n'),
+          },
+        },
+      ],
       ['react-native-maps', androidMapsKey ? { androidGoogleMapsApiKey: androidMapsKey } : {}],
     ],
   };
