@@ -27,8 +27,7 @@ public interface IAdminUserService
 public class AdminUserService(
     AppDbContext db,
     IAdminAccess admins,
-    IImageStorageService imageStorage,
-    ISecurityStampValidator stamps,
+    IAccountDeletionService accountDeletion,
     ILogger<AdminUserService> logger) : IAdminUserService
 {
     public async Task<List<AdminUserResponse>> GetUsersAsync(string? query, CancellationToken ct)
@@ -63,25 +62,9 @@ public class AdminUserService(
         if (admins.IsAdmin(user.Email))
             return AdminDeleteUserResult.TargetIsAdmin;
 
-        // Collected before the cascade delete removes the spots.
-        var imageUrls = await db.PhotoSpots
-            .Where(s => s.UserId == id && s.ImageUrl != null)
-            .Select(s => s.ImageUrl!)
-            .Distinct()
-            .ToListAsync(ct);
+        await accountDeletion.DeleteAsync(user, ct);
 
-        db.Users.Remove(user); // PhotoSpots (and their tag links) go with it: cascade delete
-        await db.SaveChangesAsync(ct);
-        stamps.Invalidate(id); // the deleted user's tokens get 401 right away
-
-        foreach (var url in imageUrls)
-        {
-            if (!await db.PhotoSpots.AnyAsync(s => s.ImageUrl == url, CancellationToken.None))
-                imageStorage.Delete(url); // ignores remote URLs
-        }
-
-        logger.LogInformation("Admin {AdminId} deleted user {UserId} ({Username}) with {Photos} photo URL(s)",
-            callerId, id, user.Username, imageUrls.Count);
+        logger.LogInformation("Admin {AdminId} deleted user {UserId} ({Username})", callerId, id, user.Username);
         return AdminDeleteUserResult.Deleted;
     }
 }

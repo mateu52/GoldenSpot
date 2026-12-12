@@ -16,7 +16,7 @@ public interface IImageStorageService
 
     /// <summary>
     /// Deletes a photo stored by <see cref="SaveAsync"/>, given its <c>/uploads/...</c> URL. Other URLs
-    /// (e.g. remote seed photos) are ignored. Never throws: a failure is only logged.
+    /// (e.g. remote seed photos) and the local seed photos (<c>seed-*</c>) are ignored. Never throws: a failure is only logged.
     /// </summary>
     void Delete(string? imageUrl);
 }
@@ -88,6 +88,9 @@ public class ImageStorageService(IWebHostEnvironment env, ILogger<ImageStorageSe
         // Only a bare file name inside uploads/, never a path that could point elsewhere.
         var fileName = imageUrl[prefix.Length..];
         if (fileName.Length == 0 || fileName != Path.GetFileName(fileName) || fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            return;
+        // Seed photos (seed-NN.jpg / seed-eu-NNN.jpg) belong to the sample data, not to whoever deletes a spot or an account.
+        if (fileName.StartsWith("seed-", StringComparison.OrdinalIgnoreCase))
             return;
 
         try

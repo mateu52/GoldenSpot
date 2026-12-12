@@ -5,6 +5,7 @@ import { createNativeStackNavigator, type NativeStackNavigationOptions } from '@
 import AddSpotScreen from '../screens/AddSpotScreen';
 import AdminUsersScreen from '../screens/AdminUsersScreen';
 import ChangePasswordScreen from '../screens/ChangePasswordScreen';
+import DeleteAccountScreen from '../screens/DeleteAccountScreen';
 import EditSpotScreen from '../screens/EditSpotScreen';
 import LightPlannerScreen from '../screens/LightPlannerScreen';
 import EditUsernameScreen from '../screens/EditUsernameScreen';
@@ -66,6 +67,7 @@ function ProfileStack() {
       <ProfileStackNav.Screen name="LightPlanner" component={LightPlannerScreen} options={{ title: 'Planer światła' }} />
       <ProfileStackNav.Screen name="EditUsername" component={EditUsernameScreen} options={{ title: 'Zmień nick' }} />
       <ProfileStackNav.Screen name="ChangePassword" component={ChangePasswordScreen} options={{ title: 'Zmień hasło' }} />
+      <ProfileStackNav.Screen name="DeleteAccount" component={DeleteAccountScreen} options={{ title: 'Usuń konto' }} />
       <ProfileStackNav.Screen
         name="AdminUsers"
         component={AdminUsersScreen}

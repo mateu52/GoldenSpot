@@ -42,6 +42,10 @@ public record UpdateUsernameRequest(
     string Username);
 
 /// <summary>Body of <c>PUT /api/profile/password</c>; the new password follows the registration rules.</summary>
+public record DeleteAccountRequest(
+    [Required(ErrorMessage = "Podaj obecne hasło.")]
+    string CurrentPassword);
+
 public record ChangePasswordRequest(
     [Required(ErrorMessage = "Podaj obecne hasło.")]
     string CurrentPassword,

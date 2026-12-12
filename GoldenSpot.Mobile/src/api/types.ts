@@ -87,6 +87,11 @@ export interface UpdateUsernameRequest {
   username: string;
 }
 
+/** DELETE /api/profile: 400 with errors.CurrentPassword when the password is wrong. */
+export interface DeleteAccountRequest {
+  currentPassword: string;
+}
+
 export interface ChangePasswordRequest {
   currentPassword: string;
   newPassword: string;

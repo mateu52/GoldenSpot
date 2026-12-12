@@ -6,6 +6,7 @@ import type {
   AdminUserResponse,
   AuthResponse,
   ChangePasswordRequest,
+  DeleteAccountRequest,
   CommentResponse,
   ConditionsResponse,
   ImageUploadResponse,
@@ -133,6 +134,8 @@ export const profileApi = {
     http.put<AuthResponse>('/api/profile/username', body).then((r) => r.data),
   changePassword: (body: ChangePasswordRequest) =>
     http.put<AuthResponse>('/api/profile/password', body).then((r) => r.data),
+  /** Deletes the account for good (204). */
+  deleteAccount: (body: DeleteAccountRequest) => http.delete<void>('/api/profile', { data: body }).then(() => undefined),
 };
 
 /** A local photo (camera/gallery) to upload, as returned by expo-image-picker. */

@@ -49,6 +49,16 @@ Content-Type: application/json
   "newPassword": "NoweHaslo123"
 }
 
+### Delete my account for good (auth): 204; 400 with errors.CurrentPassword ("Nieprawidłowe hasło.") if wrong.
+### Spots, likes, comments and uploaded photos go with it (seed-* photos stay); every token then gets 401
+DELETE {{GoldenSpot.Api_HostAddress}}/api/profile
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "currentPassword": "Passw0rd!"
+}
+
 ### Public profile of any user (no auth): username, join date, stats and spots - never the e-mail
 GET {{GoldenSpot.Api_HostAddress}}/api/users/1
 Accept: application/json

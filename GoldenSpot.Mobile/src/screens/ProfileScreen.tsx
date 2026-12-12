@@ -180,6 +180,14 @@ function ProfileHome({ navigation, route }: Props) {
   const footer = (
     <View style={styles.footerBlock}>
       <Button title="Wyloguj się" icon="log-out-outline" variant="ghost" onPress={onLogout} loading={loggingOut} />
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => navigation.navigate('DeleteAccount')}
+        hitSlop={8}
+        style={({ pressed }) => [styles.deleteAccount, pressed && { opacity: 0.6 }]}
+      >
+        <Text style={styles.deleteAccountText}>Usuń konto</Text>
+      </Pressable>
       <Text style={styles.footer}>API: {API_BASE_URL}</Text>
     </View>
   );
@@ -269,4 +277,6 @@ const styles = StyleSheet.create({
   tabTextSelected: { color: colors.background, fontWeight: '700' },
   footerBlock: { marginTop: spacing.xl, gap: spacing.sm },
   footer: { color: colors.textFaint, fontSize: 11, textAlign: 'center' },
+  deleteAccount: { alignSelf: 'center', paddingVertical: spacing.xs },
+  deleteAccountText: { color: colors.danger, fontSize: 13, textDecorationLine: 'underline' },
 });

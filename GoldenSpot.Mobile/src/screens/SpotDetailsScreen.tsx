@@ -8,6 +8,7 @@ import { useAuth } from '../auth/AuthContext';
 import LightNow, { isTodayThere } from '../components/LightNow';
 import LikeButton from '../components/LikeButton';
 import { AdminBadge } from '../components/ProfileParts';
+import SpotActions from '../components/SpotActions';
 import SpotComments, { type SpotCommentsHandle } from '../components/SpotComments';
 import { Button, ErrorBox, PhotoPlaceholder, Section, TagChip } from '../components/ui';
 import { refreshSpotsList } from '../navigation/refreshSpotsList';
@@ -233,6 +234,10 @@ export default function SpotDetailsScreen({ route, navigation }: SpotDetailsScre
           <Text style={styles.meta}>
             {spot.latitude.toFixed(4)}, {spot.longitude.toFixed(4)}
           </Text>
+          <SpotActions
+            spot={spot}
+            todaysConditions={conditions && todayAtSpot && conditions.date === todayAtSpot ? conditions : null}
+          />
           <LikeButton spot={spot} large />
           {spot.tags.length > 0 && (
             <View style={styles.tags}>

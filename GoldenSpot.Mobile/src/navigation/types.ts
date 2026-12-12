@@ -42,6 +42,8 @@ export type ProfileStackParamList = {
   LightPlanner: LightPlannerParams;
   EditUsername: undefined;
   ChangePassword: undefined;
+  /** Self-service account deletion (password confirmation). */
+  DeleteAccount: undefined;
   /** Admin panel: user accounts (only reachable for admins). */
   AdminUsers: undefined;
 };

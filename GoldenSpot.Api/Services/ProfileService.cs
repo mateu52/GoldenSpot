@@ -30,6 +30,12 @@ public interface IProfileService
     /// </summary>
     Task<(AuthResponse? Response, ProfileError Error)> ChangePasswordAsync(
         int userId, string currentPassword, string newPassword, CancellationToken ct);
+
+    /// <summary>
+    /// Deletes the user's own account after checking the password, with their spots, likes, comments and
+    /// uploaded photos (see <see cref="IAccountDeletionService"/>).
+    /// </summary>
+    Task<ProfileError> DeleteAccountAsync(int userId, string currentPassword, CancellationToken ct);
 }
 
 public class ProfileService(
@@ -37,7 +43,9 @@ public class ProfileService(
     ITokenService tokenService,
     ISecurityStampValidator stamps,
     IPhotoSpotService spotService,
-    IAdminAccess admins) : IProfileService
+    IAdminAccess admins,
+    IAccountDeletionService accountDeletion,
+    ILogger<ProfileService> logger) : IProfileService
 {
     public async Task<ProfileResponse?> GetAsync(int userId, CancellationToken ct)
     {
@@ -126,5 +134,18 @@ public class ProfileService(
         stamps.Invalidate(userId);
 
         return (tokenService.CreateAuthResponse(user), ProfileError.None);
+    }
+
+    public async Task<ProfileError> DeleteAccountAsync(int userId, string currentPassword, CancellationToken ct)
+    {
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
+        if (user is null)
+            return ProfileError.NotFound;
+        if (!BCrypt.Net.BCrypt.Verify(currentPassword, user.PasswordHash))
+            return ProfileError.WrongPassword;
+
+        await accountDeletion.DeleteAsync(user, ct);
+        logger.LogInformation("User {UserId} ({Username}) deleted their account", userId, user.Username);
+        return ProfileError.None;
     }
 }

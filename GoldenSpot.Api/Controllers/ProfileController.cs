@@ -67,6 +67,26 @@ public class ProfileController(IProfileService profileService) : ControllerBase
         };
     }
 
+    /// <summary>
+    /// Deletes the caller's own account for good, after checking the current password: their spots, likes,
+    /// comments and uploaded photos go with it, and every token of the account gets 401 afterwards.
+    /// </summary>
+    [HttpDelete]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteAccount([FromBody] DeleteAccountRequest request, CancellationToken ct)
+    {
+        var error = await profileService.DeleteAccountAsync(User.GetUserId(), request.CurrentPassword, ct);
+        return error switch
+        {
+            ProfileError.NotFound => AccountNotFound(),
+            ProfileError.WrongPassword => FieldProblem(nameof(request.CurrentPassword), "Nieprawidłowe hasło."),
+            _ => NoContent(),
+        };
+    }
+
     private ObjectResult AccountNotFound() => Problem("Konto nie istnieje.", statusCode: StatusCodes.Status404NotFound);
 
     private ActionResult FieldProblem(string field, string message, int statusCode = StatusCodes.Status400BadRequest)
