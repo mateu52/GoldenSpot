@@ -138,6 +138,14 @@ builder.Services.AddHttpClient<IWeatherClient, OpenMeteoClient>((sp, client) =>
     client.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
 });
 
+// Seed photos: restored from Wikimedia Commons when the disk lost them (ephemeral disks, e.g. Render).
+builder.Services.AddHttpClient(SeedPhotoStore.HttpClientName, client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd(SeedPhotoStore.UserAgent);
+});
+builder.Services.AddSingleton<SeedPhotoStore>();
+
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
@@ -192,13 +200,11 @@ using (var scope = app.Services.CreateScope())
     // once. Always in Development; elsewhere only when Seed:ExplorerPassword is set (e.g. Seed__ExplorerPassword
     // on Railway). A failure is logged and doesn't stop the API.
     var explorerPassword = app.Configuration["Seed:ExplorerPassword"];
-    var seeded = false;
     if (app.Environment.IsDevelopment() || !string.IsNullOrWhiteSpace(explorerPassword))
     {
         try
         {
             await DbSeeder.SeedAsync(db, startupLogger, explorerPassword);
-            seeded = true;
         }
         catch (Exception ex)
         {
@@ -206,34 +212,31 @@ using (var scope = app.Services.CreateScope())
         }
     }
 
-    // Seed photos (over 100 downloads on the first start) are stored in the background, so the API
-    // answers at once; a spot shows its remote photo URL until its local copy is ready.
-    if (seeded)
+    // Seed photos (over 100 downloads on the first start, and again after every restart on a host whose
+    // disk doesn't survive it) are stored in the background, so the API answers at once. Not tied to
+    // seeding: in production Seed:ExplorerPassword may be unset while the spots are already in the database.
+    var services = app.Services;
+    var stopping = app.Lifetime.ApplicationStopping;
+    _ = Task.Run(async () =>
     {
-        var services = app.Services;
-        var stopping = app.Lifetime.ApplicationStopping;
-        var webRoot = app.Environment.WebRootPath;
-        _ = Task.Run(async () =>
+        using var photoScope = services.CreateScope();
+        var logger = photoScope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+        try
         {
-            using var photoScope = services.CreateScope();
-            var logger = photoScope.ServiceProvider.GetRequiredService<ILogger<Program>>();
-            try
-            {
-                // Wikimedia asks automated clients for a descriptive User-Agent.
-                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("GoldenSpotSeeder/1.0 (sample data)");
-                await DbSeeder.StoreSeedPhotosLocallyAsync(
-                    photoScope.ServiceProvider.GetRequiredService<AppDbContext>(), logger, webRoot, http, stopping);
-            }
-            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
-            {
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Storing seed photos failed; they are retried at the next start");
-            }
-        });
-    }
+            await DbSeeder.StoreSeedPhotosLocallyAsync(
+                photoScope.ServiceProvider.GetRequiredService<AppDbContext>(),
+                photoScope.ServiceProvider.GetRequiredService<SeedPhotoStore>(),
+                logger,
+                stopping);
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Storing seed photos failed; they are retried at the next start");
+        }
+    });
 }
 
 if (app.Environment.IsDevelopment())
@@ -261,6 +264,23 @@ else
         context => !context.Request.Path.StartsWithSegments("/health"),
         branch => branch.UseHttpsRedirection());
 }
+
+// A seed photo missing on disk (ephemeral disk after a restart) is downloaded from its source
+// before the static file middleware looks for it, so clients never get a 404 for it.
+app.Use(async (context, next) =>
+{
+    var request = context.Request;
+    if ((HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method))
+        && request.Path.StartsWithSegments("/uploads", out var rest)
+        && rest.Value is { Length: > 1 } name)
+    {
+        var store = context.RequestServices.GetRequiredService<SeedPhotoStore>();
+        var fileName = name[1..];
+        if (store.IsSeedFile(fileName) && !store.Exists(fileName))
+            await store.EnsureAsync(fileName, patient: false, context.RequestAborted);
+    }
+    await next();
+});
 
 app.UseStaticFiles();   // /uploads/... (public, no auth)
 

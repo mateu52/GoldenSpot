@@ -5,6 +5,7 @@ import MapView, { Circle, Marker } from 'react-native-maps';
 
 import { imageSource } from '../api/client';
 import LikeButton from './LikeButton';
+import { PhotoPlaceholder } from './ui';
 import type { PhotoSpotResponse } from '../api/types';
 import { locateOnce, type Coordinates } from '../hooks/useUserLocation';
 import { colors, radius, spacing } from '../theme';
@@ -187,9 +188,7 @@ function SpotPreviewCard({
       {image && !imageFailed ? (
         <Image source={image} style={styles.cardImage} onError={() => setImageFailed(true)} />
       ) : (
-        <View style={[styles.cardImage, styles.cardPlaceholder]}>
-          <Ionicons name="image-outline" size={26} color={colors.textFaint} />
-        </View>
+        <PhotoPlaceholder failed={imageFailed} iconSize={26} style={styles.cardImage} />
       )}
       <View style={styles.cardBody}>
         <Text style={styles.cardTitle} numberOfLines={2}>
@@ -295,7 +294,6 @@ const styles = StyleSheet.create({
     ...shadow,
   },
   cardImage: { width: CARD_HEIGHT, height: '100%', backgroundColor: colors.surfaceRaised },
-  cardPlaceholder: { alignItems: 'center', justifyContent: 'center' },
   cardBody: { flex: 1, padding: spacing.md, paddingRight: spacing.xl + spacing.sm, gap: 3 },
   cardTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
   cardRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },

@@ -171,6 +171,34 @@ export function PasswordField(props: Omit<TextFieldProps, 'secureTextEntry' | 'r
 }
 
 /** Red inline error box used under forms. */
+/**
+ * Stand-in for a spot photo: "Brak zdjęcia" when the spot has none, or a readable notice when the
+ * photo failed to load (pass `failed`). `compact` shows only the icon, for small thumbnails.
+ */
+export function PhotoPlaceholder({
+  failed = false,
+  compact = false,
+  iconSize = 36,
+  style,
+}: {
+  failed?: boolean;
+  compact?: boolean;
+  iconSize?: number;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const label = failed ? 'Nie udało się wczytać zdjęcia' : 'Brak zdjęcia';
+  return (
+    <View style={[styles.photoPlaceholder, style]} accessibilityLabel={label}>
+      <Ionicons name={failed ? 'cloud-offline-outline' : 'image-outline'} size={iconSize} color={colors.textFaint} />
+      {!compact && (
+        <Text style={styles.photoPlaceholderText} numberOfLines={2}>
+          {label}
+        </Text>
+      )}
+    </View>
+  );
+}
+
 export function ErrorBox({ message }: { message: string }) {
   return (
     <View style={styles.errorBox}>
@@ -181,6 +209,14 @@ export function ErrorBox({ message }: { message: string }) {
 }
 
 const styles = StyleSheet.create({
+  photoPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    padding: spacing.sm,
+    backgroundColor: colors.surfaceRaised,
+  },
+  photoPlaceholderText: { color: colors.textFaint, fontSize: 12, textAlign: 'center' },
   field: { gap: 6 },
   fieldLabel: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
   input: {

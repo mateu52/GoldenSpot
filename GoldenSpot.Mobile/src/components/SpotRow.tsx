@@ -7,6 +7,7 @@ import type { PhotoSpotResponse } from '../api/types';
 import { useLikes } from '../likes/LikesContext';
 import { colors, radius, spacing } from '../theme';
 import { timeOfDayLabels } from '../utils/format';
+import { PhotoPlaceholder } from './ui';
 
 /** Compact list row: photo thumbnail, title, best time of day and tags. Used in the profile's "Moje spoty". */
 export default function SpotRow({ spot, onPress }: { spot: PhotoSpotResponse; onPress: () => void }) {
@@ -25,9 +26,7 @@ export default function SpotRow({ spot, onPress }: { spot: PhotoSpotResponse; on
       {showImage ? (
         <Image source={image!} style={styles.thumb} onError={() => setImageFailed(true)} />
       ) : (
-        <View style={[styles.thumb, styles.placeholder]}>
-          <Ionicons name="image-outline" size={24} color={colors.textFaint} />
-        </View>
+        <PhotoPlaceholder failed={imageFailed} compact iconSize={24} style={styles.thumb} />
       )}
       <View style={styles.body}>
         <Text style={styles.title} numberOfLines={1}>
@@ -63,7 +62,6 @@ const styles = StyleSheet.create({
     paddingRight: spacing.md,
   },
   thumb: { width: 72, height: 72, borderRadius: radius.md, backgroundColor: colors.surfaceRaised },
-  placeholder: { alignItems: 'center', justifyContent: 'center' },
   body: { flex: 1, gap: 4 },
   title: { color: colors.text, fontSize: 16, fontWeight: '700' },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },

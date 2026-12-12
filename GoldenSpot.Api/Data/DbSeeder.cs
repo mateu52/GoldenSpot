@@ -19,7 +19,8 @@ namespace GoldenSpot.Api.Data;
 /// <item>the European spots are added once, in one transaction, while explorer has none of them; spots
 /// deleted later (e.g. by an admin) don't come back,</item>
 /// <item>explorer's spots that still point at the remote seed photo get a local copy in
-/// <c>wwwroot/uploads/seed-NN.jpg</c> / <c>seed-eu-NNN.jpg</c> (see <see cref="StoreSeedPhotosLocallyAsync"/>,
+/// <c>wwwroot/uploads/seed-NN.jpg</c> / <c>seed-eu-NNN.jpg</c>, and seed files missing on disk are
+/// downloaded again (see <see cref="StoreSeedPhotosLocallyAsync"/> and <see cref="SeedPhotoStore"/>,
 /// which Program.cs runs in the background so the API starts at once).</item>
 /// </list>
 /// </summary>
@@ -29,7 +30,7 @@ public static class DbSeeder
     public const string ExplorerEmail = "explorer@goldenspot.pl";
     public const string ExplorerUsername = "explorer";
 
-    /// <summary>Pause between two photo downloads, so Wikimedia doesn't start answering 429.</summary>
+    /// <summary>Pause between two background photo downloads, so Wikimedia doesn't start answering 429.</summary>
     private static readonly TimeSpan DownloadPause = TimeSpan.FromSeconds(1.5);
 
     private record SeedSpot(
@@ -54,10 +55,12 @@ public static class DbSeeder
         return JsonSerializer.Deserialize<SeedSpot[]>(stream, options) ?? [];
     });
 
-    /// <summary>Every seed spot with the local file its photo is stored in.</summary>
-    private static IEnumerable<(SeedSpot Spot, string FileName)> SeedPhotos =>
-        Spots.Select((s, i) => (s, $"seed-{i + 1:00}.jpg"))
-            .Concat(EuropeSpots.Value.Select((s, i) => (s, $"seed-eu-{i + 1:000}.jpg")));
+    private const string UploadsPrefix = "/uploads/";
+
+    /// <summary>Every seed photo: its remote source (Wikimedia Commons) and the local file it is stored in.</summary>
+    internal static IEnumerable<(string RemoteUrl, string FileName)> SeedPhotoFiles =>
+        Spots.Select((s, i) => (s.ImageUrl, $"seed-{i + 1:00}.jpg"))
+            .Concat(EuropeSpots.Value.Select((s, i) => (s.ImageUrl, $"seed-eu-{i + 1:000}.jpg")));
 
     // Coordinates point at the shooting position (pier, viewpoint, bank across the river), not
     // necessarily at the subject itself.
@@ -155,7 +158,7 @@ public static class DbSeeder
         var existingByTitle = existing.ToLookup(s => s.Title);
 
         var imagesFilled = 0;
-        foreach (var (seed, _) in SeedPhotos)
+        foreach (var seed in Spots.Concat(EuropeSpots.Value))
         {
             foreach (var spot in existingByTitle[seed.Title].Where(s => string.IsNullOrWhiteSpace(s.ImageUrl)))
             {
@@ -206,95 +209,81 @@ public static class DbSeeder
     }
 
     /// <summary>
-    /// Downloads the remote photo of every explorer seed spot that still uses it into
-    /// <c>wwwroot/uploads/seed-NN.jpg</c> / <c>seed-eu-NNN.jpg</c> and points ImageUrl at that file.
-    /// A file already on disk is reused without downloading. Photos that a user replaced are left alone.
-    /// A failed download keeps the remote URL and is retried at the next start.
+    /// Puts the seed photos on disk, in the background at startup (see <see cref="SeedPhotoStore"/>):
+    /// <list type="number">
+    /// <item>every <c>/uploads/seed-*.jpg</c> a spot points at but that is missing on disk (an ephemeral
+    /// disk such as Render's free tier loses them at every restart) is downloaded again,</item>
+    /// <item>explorer's seed spots that still use the remote photo get a local copy and ImageUrl is
+    /// pointed at it. Photos that a user replaced are left alone.</item>
+    /// </list>
+    /// A failed download keeps things as they are and is retried at the next start (or on demand).
     /// </summary>
     public static async Task StoreSeedPhotosLocallyAsync(
-        AppDbContext db, ILogger logger, string webRootPath, HttpClient http, CancellationToken ct = default)
+        AppDbContext db, SeedPhotoStore store, ILogger logger, CancellationToken ct = default)
     {
         var fileByUrl = new Dictionary<string, string>();
-        foreach (var (seed, fileName) in SeedPhotos)
-            fileByUrl.TryAdd(seed.ImageUrl, fileName);
+        foreach (var (url, fileName) in SeedPhotoFiles)
+            fileByUrl.TryAdd(url, fileName);
         var remoteUrls = fileByUrl.Keys.ToList();
-        var spots = await db.PhotoSpots
+        var localPaths = SeedPhotoFiles.Select(p => UploadsPrefix + p.FileName).Distinct().ToList();
+
+        var missingFiles = (await db.PhotoSpots
+                .Where(s => s.ImageUrl != null && localPaths.Contains(s.ImageUrl))
+                .Select(s => s.ImageUrl!)
+                .Distinct()
+                .ToListAsync(ct))
+            .Select(path => path[UploadsPrefix.Length..])
+            .Where(fileName => !store.Exists(fileName))
+            .Order()
+            .ToList();
+        var remoteSpots = await db.PhotoSpots
             .Where(s => s.User.Email == ExplorerEmail && s.ImageUrl != null && remoteUrls.Contains(s.ImageUrl))
             .ToListAsync(ct);
-        if (spots.Count == 0)
+        if (missingFiles.Count == 0 && remoteSpots.Count == 0)
             return;
 
-        var directory = Path.Combine(webRootPath, "uploads");
-        Directory.CreateDirectory(directory);
+        logger.LogInformation(
+            "Seed photos: restoring {Missing} missing files and storing {Remote} remote photos in wwwroot/uploads in the background",
+            missingFiles.Count, remoteSpots.Count);
 
-        logger.LogInformation("Seed photos: storing {Count} photos in wwwroot/uploads in the background", spots.Count);
+        var restored = 0;
+        foreach (var fileName in missingFiles)
+        {
+            if (await DownloadPolitelyAsync(store, fileName, ct))
+                restored++;
+        }
+
         var stored = 0;
-        var downloaded = false;
-        foreach (var spot in spots)
+        foreach (var spot in remoteSpots)
         {
             var fileName = fileByUrl[spot.ImageUrl!];
-            var path = Path.Combine(directory, fileName);
+            if (!await DownloadPolitelyAsync(store, fileName, ct))
+                continue;
 
-            if (!File.Exists(path))
-            {
-                if (downloaded)
-                    await Task.Delay(DownloadPause, ct);
-                downloaded = true;
-                if (!await DownloadJpegAsync(http, spot.ImageUrl!, path, logger, ct))
-                    continue;
-            }
-
-            spot.ImageUrl = $"/uploads/{fileName}";
+            spot.ImageUrl = UploadsPrefix + fileName;
             stored++;
             // Save as we go: photos show up in the app one batch at a time, and a stop keeps what is done.
             if (stored % 10 == 0)
                 await db.SaveChangesAsync(ct);
         }
-
         await db.SaveChangesAsync(ct);
-        logger.LogInformation("Seed photos: {Stored} of {Total} stored locally in wwwroot/uploads", stored, spots.Count);
+
+        logger.LogInformation(
+            "Seed photos: {Restored} of {Missing} missing files restored, {Stored} of {Remote} remote photos stored locally",
+            restored, missingFiles.Count, stored, remoteSpots.Count);
     }
 
-    /// <summary>Downloads a JPEG, retrying on 429/5xx with a growing pause. Returns false (and logs) on failure.</summary>
-    private static async Task<bool> DownloadJpegAsync(HttpClient http, string url, string path, ILogger logger, CancellationToken ct)
+    /// <summary>
+    /// Downloads one seed photo unless it's on disk, then pauses, so Wikimedia doesn't start answering
+    /// 429 and clients' on-demand requests get their turn.
+    /// </summary>
+    private static async Task<bool> DownloadPolitelyAsync(SeedPhotoStore store, string fileName, CancellationToken ct)
     {
-        for (var attempt = 1; attempt <= 4; attempt++)
-        {
-            try
-            {
-                using var response = await http.GetAsync(url, ct);
-                if ((int)response.StatusCode == 429 || (int)response.StatusCode >= 500)
-                {
-                    var wait = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(3 * attempt);
-                    logger.LogDebug("Seed photo {Url}: HTTP {Status}, retrying in {Wait}", url, (int)response.StatusCode, wait);
-                    await Task.Delay(wait < TimeSpan.FromSeconds(30) ? wait : TimeSpan.FromSeconds(30), ct);
-                    continue;
-                }
-                if (!response.IsSuccessStatusCode)
-                {
-                    logger.LogWarning("Seed photo {Url}: HTTP {Status}", url, (int)response.StatusCode);
-                    return false;
-                }
-
-                var bytes = await response.Content.ReadAsByteArrayAsync(ct);
-                if (bytes.Length < 3 || bytes[0] != 0xFF || bytes[1] != 0xD8 || bytes[2] != 0xFF)
-                {
-                    logger.LogWarning("Seed photo {Url}: response is not a JPEG", url);
-                    return false;
-                }
-
-                await File.WriteAllBytesAsync(path, bytes, ct);
-                return true;
-            }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
-            {
-                logger.LogDebug(ex, "Seed photo {Url}: attempt {Attempt} failed", url, attempt);
-                await Task.Delay(TimeSpan.FromSeconds(2 * attempt), ct);
-            }
-        }
-
-        logger.LogWarning("Seed photo {Url}: giving up, the remote URL stays and will be retried at the next start", url);
-        return false;
+        if (store.Exists(fileName))
+            return true;
+        var ok = await store.EnsureAsync(fileName, patient: true, ct);
+        await Task.Delay(DownloadPause, ct);
+        return ok;
     }
 
     /// <summary>Adds <paramref name="spots"/> for explorer; <paramref name="tags"/> holds existing tags by name.</summary>

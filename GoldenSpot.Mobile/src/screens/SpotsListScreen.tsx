@@ -7,7 +7,7 @@ import type { PhotoSpotQuery, PhotoSpotResponse } from '../api/types';
 import LikeButton, { CommentCount } from '../components/LikeButton';
 import SpotFilters, { EMPTY_FILTERS, hasAnyFilter, type SpotFiltersState } from '../components/SpotFilters';
 import SpotsMap from '../components/SpotsMap';
-import { Button, CenteredMessage, TagChip, type IconName } from '../components/ui';
+import { Button, CenteredMessage, PhotoPlaceholder, TagChip, type IconName } from '../components/ui';
 import { useUserLocation, type Coordinates } from '../hooks/useUserLocation';
 import type { SpotsStackScreenProps } from '../navigation/types';
 import { colors, radius, spacing } from '../theme';
@@ -219,9 +219,7 @@ function SpotCard({
         {showImage ? (
           <Image source={image!} style={styles.image} onError={() => setImageFailed(true)} />
         ) : (
-          <View style={[styles.image, styles.placeholder]}>
-            <Ionicons name="image-outline" size={36} color={colors.textFaint} />
-          </View>
+          <PhotoPlaceholder failed={imageFailed} style={styles.image} />
         )}
         <View style={styles.timeBadge}>
           <Ionicons name="sunny-outline" size={12} color={colors.gold} />
@@ -306,7 +304,6 @@ const styles = StyleSheet.create({
   },
   imageWrap: { position: 'relative' },
   image: { width: '100%', aspectRatio: 16 / 9, backgroundColor: colors.surfaceRaised },
-  placeholder: { alignItems: 'center', justifyContent: 'center' },
   timeBadge: {
     position: 'absolute',
     left: spacing.md,

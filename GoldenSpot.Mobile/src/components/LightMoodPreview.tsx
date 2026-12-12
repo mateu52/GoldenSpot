@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { imageSource } from '../api/client';
@@ -34,13 +35,21 @@ const MOODS: Record<
 
 function MoodCard({ mood, imageUrl, time }: { mood: Mood; imageUrl?: string; time?: string }) {
   const m = MOODS[mood];
-  const source = imageSource(imageUrl);
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const loaded = imageSource(imageUrl);
+  // A photo that fails to load falls back to the stylised sky.
+  const source = loaded && loaded.uri !== failedUri ? loaded : null;
   return (
     <View style={styles.card}>
       <View style={styles.frame}>
         {source ? (
           <>
-            <Image source={source} style={StyleSheet.absoluteFill} resizeMode="cover" />
+            <Image
+              source={source}
+              style={StyleSheet.absoluteFill}
+              resizeMode="cover"
+              onError={() => setFailedUri(source.uri ?? null)}
+            />
             <LinearGradient colors={m.tint} style={StyleSheet.absoluteFill} start={{ x: 0.5, y: 0 }} end={{ x: 0.5, y: 1 }} />
           </>
         ) : (

@@ -9,7 +9,7 @@ import LightNow, { isTodayThere } from '../components/LightNow';
 import LikeButton from '../components/LikeButton';
 import { AdminBadge } from '../components/ProfileParts';
 import SpotComments, { type SpotCommentsHandle } from '../components/SpotComments';
-import { Button, ErrorBox, Section, TagChip } from '../components/ui';
+import { Button, ErrorBox, PhotoPlaceholder, Section, TagChip } from '../components/ui';
 import { refreshSpotsList } from '../navigation/refreshSpotsList';
 import type { SpotDetailsScreenProps } from '../navigation/types';
 import { colors, radius, ratingColors, ratingLabels, spacing } from '../theme';
@@ -24,6 +24,8 @@ export default function SpotDetailsScreen({ route, navigation }: SpotDetailsScre
   const { spotId } = route.params;
   const [spot, setSpot] = useState<PhotoSpotResponse | null>(route.params.spot ?? null);
   const [spotError, setSpotError] = useState<string | null>(null);
+  /** The photo URL that failed to load (a new photo gets a new URL and is tried again). */
+  const [failedImageUri, setFailedImageUri] = useState<string | null>(null);
 
   const [day, setDay] = useState<Day>('today');
   /** Local date at the spot for "today", learned from the first conditions response. */
@@ -173,12 +175,10 @@ export default function SpotDetailsScreen({ route, navigation }: SpotDetailsScre
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.gold} colors={[colors.gold]} />}
       >
         <View>
-          {image ? (
-            <Image source={image} style={styles.hero} />
+          {image && failedImageUri !== image.uri ? (
+            <Image source={image} style={styles.hero} onError={() => setFailedImageUri(image.uri ?? null)} />
           ) : (
-            <View style={[styles.hero, styles.heroPlaceholder]}>
-              <Ionicons name="image-outline" size={44} color={colors.textFaint} />
-            </View>
+            <PhotoPlaceholder failed={!!image} iconSize={44} style={styles.hero} />
           )}
           {photoUploading && (
             <View style={[styles.hero, styles.heroOverlay]}>
@@ -509,7 +509,6 @@ const styles = StyleSheet.create({
   },
   content: { padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.xxl },
   hero: { width: '100%', aspectRatio: 4 / 3, borderRadius: radius.lg, backgroundColor: colors.surfaceRaised },
-  heroPlaceholder: { alignItems: 'center', justifyContent: 'center' },
   heroOverlay: {
     position: 'absolute',
     top: 0,
