@@ -10,22 +10,25 @@ public enum ImageUploadError
 
 public record ImageUploadResult(ImageUploadError Error, string? ImageUrl = null);
 
+/// <summary>
+/// Where user-uploaded spot photos live: <see cref="CloudinaryImageStorageService"/> when Cloudinary is
+/// configured (<c>Cloudinary:*</c>), otherwise <see cref="LocalImageStorageService"/> (<c>wwwroot/uploads</c>).
+/// </summary>
 public interface IImageStorageService
 {
+    /// <summary>Validates (<see cref="ImageFiles.Validate"/>) and stores a photo; returns the URL to put in ImageUrl.</summary>
     Task<ImageUploadResult> SaveAsync(IFormFile file, CancellationToken ct);
 
     /// <summary>
-    /// Deletes a photo stored by <see cref="SaveAsync"/>, given its <c>/uploads/...</c> URL. Other URLs
-    /// (e.g. remote seed photos) and the local seed photos (<c>seed-*</c>) are ignored. Never throws: a failure is only logged.
+    /// Deletes a photo stored by this API, given its ImageUrl: a local <c>/uploads/...</c> file or an asset in our
+    /// Cloudinary folder. Other URLs (remote photos, other Cloudinary accounts) and the seed photos (<c>seed-*</c>)
+    /// are ignored. Never throws: a failure is only logged.
     /// </summary>
-    void Delete(string? imageUrl);
+    Task DeleteAsync(string? imageUrl);
 }
 
-/// <summary>
-/// Stores uploaded spot photos in <c>wwwroot/uploads</c> under a random GUID name and returns the
-/// relative URL (<c>/uploads/{guid}.{ext}</c>) served by the static files middleware.
-/// </summary>
-public class ImageStorageService(IWebHostEnvironment env, ILogger<ImageStorageService> logger) : IImageStorageService
+/// <summary>Upload rules shared by every storage: size, allowed extensions and the file's real type.</summary>
+public static class ImageFiles
 {
     public const string UploadsFolder = "uploads";
     public const long MaxFileBytes = 10 * 1024 * 1024;
@@ -39,29 +42,58 @@ public class ImageStorageService(IWebHostEnvironment env, ILogger<ImageStorageSe
         [".webp"] = ".webp",
     };
 
-    public async Task<ImageUploadResult> SaveAsync(IFormFile file, CancellationToken ct)
+    /// <summary>
+    /// Checks the size and the extension, and that the first bytes match it (the name and Content-Type
+    /// aren't trusted). Returns the extension to store the file with.
+    /// </summary>
+    public static async Task<(ImageUploadError Error, string? Extension)> Validate(IFormFile file, CancellationToken ct)
     {
         if (file.Length == 0)
-            return new(ImageUploadError.Empty);
+            return (ImageUploadError.Empty, null);
         if (file.Length > MaxFileBytes)
-            return new(ImageUploadError.TooLarge);
+            return (ImageUploadError.TooLarge, null);
 
-        var extension = Path.GetExtension(file.FileName);
-        if (!AllowedExtensions.TryGetValue(extension, out var savedExtension))
-            return new(ImageUploadError.UnsupportedType);
+        if (!AllowedExtensions.TryGetValue(Path.GetExtension(file.FileName), out var extension))
+            return (ImageUploadError.UnsupportedType, null);
 
-        // Don't trust the name or Content-Type: the file's first bytes must match the extension.
         var header = new byte[12];
-        await using (var peek = file.OpenReadStream())
-        {
-            var read = await peek.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, ct);
-            if (DetectExtension(header.AsSpan(0, read)) != savedExtension)
-                return new(ImageUploadError.UnsupportedType);
-        }
+        await using var peek = file.OpenReadStream();
+        var read = await peek.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, ct);
+        return DetectExtension(header.AsSpan(0, read)) == extension
+            ? (ImageUploadError.None, extension)
+            : (ImageUploadError.UnsupportedType, null);
+    }
 
-        var directory = Path.Combine(env.WebRootPath, UploadsFolder);
+    private static string? DetectExtension(ReadOnlySpan<byte> h)
+    {
+        if (h.Length >= 3 && h[0] == 0xFF && h[1] == 0xD8 && h[2] == 0xFF)
+            return ".jpg";
+        if (h.Length >= 8 && h[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }))
+            return ".png";
+        if (h.Length >= 12 && h[..4].SequenceEqual("RIFF"u8) && h[8..12].SequenceEqual("WEBP"u8))
+            return ".webp";
+        return null;
+    }
+}
+
+/// <summary>
+/// Stores uploaded spot photos in <c>wwwroot/uploads</c> under a random GUID name and returns the
+/// relative URL (<c>/uploads/{guid}.{ext}</c>) served by the static files middleware. Used when Cloudinary
+/// isn't configured; also deletes legacy local files when it is.
+/// </summary>
+public class LocalImageStorageService(IWebHostEnvironment env, ILogger<LocalImageStorageService> logger) : IImageStorageService
+{
+    private const string Prefix = $"/{ImageFiles.UploadsFolder}/";
+
+    public async Task<ImageUploadResult> SaveAsync(IFormFile file, CancellationToken ct)
+    {
+        var (error, extension) = await ImageFiles.Validate(file, ct);
+        if (error != ImageUploadError.None)
+            return new(error);
+
+        var directory = Path.Combine(env.WebRootPath, ImageFiles.UploadsFolder);
         Directory.CreateDirectory(directory);
-        var fileName = $"{Guid.NewGuid():N}{savedExtension}";
+        var fileName = $"{Guid.NewGuid():N}{extension}";
         var path = Path.Combine(directory, fileName);
 
         try
@@ -76,42 +108,33 @@ public class ImageStorageService(IWebHostEnvironment env, ILogger<ImageStorageSe
         }
 
         logger.LogInformation("Stored uploaded image {FileName} ({Bytes} bytes)", fileName, file.Length);
-        return new(ImageUploadError.None, $"/{UploadsFolder}/{fileName}");
+        return new(ImageUploadError.None, Prefix + fileName);
     }
 
-    public void Delete(string? imageUrl)
+    public static bool IsLocalUrl(string? imageUrl) => imageUrl?.StartsWith(Prefix, StringComparison.Ordinal) == true;
+
+    public Task DeleteAsync(string? imageUrl)
     {
-        const string prefix = $"/{UploadsFolder}/";
-        if (imageUrl is null || !imageUrl.StartsWith(prefix, StringComparison.Ordinal))
-            return;
+        if (!IsLocalUrl(imageUrl))
+            return Task.CompletedTask;
 
         // Only a bare file name inside uploads/, never a path that could point elsewhere.
-        var fileName = imageUrl[prefix.Length..];
+        var fileName = imageUrl![Prefix.Length..];
         if (fileName.Length == 0 || fileName != Path.GetFileName(fileName) || fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-            return;
+            return Task.CompletedTask;
         // Seed photos (seed-NN.jpg / seed-eu-NNN.jpg) belong to the sample data, not to whoever deletes a spot or an account.
         if (fileName.StartsWith("seed-", StringComparison.OrdinalIgnoreCase))
-            return;
+            return Task.CompletedTask;
 
         try
         {
-            File.Delete(Path.Combine(env.WebRootPath, UploadsFolder, fileName));
-            logger.LogInformation("Deleted replaced image {FileName}", fileName);
+            File.Delete(Path.Combine(env.WebRootPath, ImageFiles.UploadsFolder, fileName));
+            logger.LogInformation("Deleted image {FileName}", fileName);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning(ex, "Could not delete replaced image {FileName}", fileName);
+            logger.LogWarning(ex, "Could not delete image {FileName}", fileName);
         }
-    }
-
-    private static string? DetectExtension(ReadOnlySpan<byte> h)
-    {
-        if (h.Length >= 3 && h[0] == 0xFF && h[1] == 0xD8 && h[2] == 0xFF)
-            return ".jpg";
-        if (h.Length >= 8 && h[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }))
-            return ".png";
-        if (h.Length >= 12 && h[..4].SequenceEqual("RIFF"u8) && h[8..12].SequenceEqual("WEBP"u8))
-            return ".webp";
-        return null;
+        return Task.CompletedTask;
     }
 }

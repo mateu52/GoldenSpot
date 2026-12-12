@@ -145,7 +145,10 @@ export interface LocalImage {
   mimeType: string;
 }
 
-/** Photos uploaded to our API come back as "/uploads/..."; make them absolute for <Image>. */
+/**
+ * Spot photos are either "/uploads/..." paths on our API (seed photos, and uploads when the API has no
+ * Cloudinary) – made absolute here – or full https URLs (Cloudinary, Wikimedia), which are used as they are.
+ */
 export function resolveImageUrl(url: string | null | undefined): string | null {
   if (!url) return null;
   return url.startsWith('/uploads/') ? `${API_BASE_URL}${url}` : url;

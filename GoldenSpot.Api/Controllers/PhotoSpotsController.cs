@@ -17,7 +17,7 @@ public class PhotoSpotsController(
 {
     // Headroom over the 10 MB file limit for multipart boundaries/headers, so a slightly too large
     // file still reaches the service and gets a clear 400 instead of a bare 413.
-    private const long UploadRequestLimit = ImageStorageService.MaxFileBytes + 1024 * 1024;
+    private const long UploadRequestLimit = ImageFiles.MaxFileBytes + 1024 * 1024;
 
     /// <summary>Lists all spots, optionally filtered by tag and/or best time of day.</summary>
     [HttpGet]

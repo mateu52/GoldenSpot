@@ -25,7 +25,7 @@ if (int.TryParse(Environment.GetEnvironmentVariable("PORT"), out var platformPor
 // If wwwroot doesn't exist when the host starts, ASP.NET Core leaves WebRootPath unset and serves
 // nothing, so create the folder up front and point the web root at it.
 var webRootPath = builder.Environment.WebRootPath ?? Path.Combine(builder.Environment.ContentRootPath, "wwwroot");
-Directory.CreateDirectory(Path.Combine(webRootPath, ImageStorageService.UploadsFolder));
+Directory.CreateDirectory(Path.Combine(webRootPath, ImageFiles.UploadsFolder));
 builder.Environment.WebRootPath = webRootPath;
 builder.Environment.WebRootFileProvider = new PhysicalFileProvider(webRootPath);
 
@@ -123,7 +123,23 @@ builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 builder.Services.AddScoped<IPhotoSpotService, PhotoSpotService>();
 builder.Services.AddScoped<ISpotCommentService, SpotCommentService>();
 builder.Services.AddScoped<ISunAndWeatherService, SunAndWeatherService>();
-builder.Services.AddScoped<IImageStorageService, ImageStorageService>();
+// Spot photos: Cloudinary when Cloudinary:CloudName/ApiKey/ApiSecret are set (durable), else wwwroot/uploads.
+var cloudinaryOptions = builder.Configuration.GetSection(CloudinaryOptions.SectionName).Get<CloudinaryOptions>() ?? new();
+builder.Services.Configure<CloudinaryOptions>(builder.Configuration.GetSection(CloudinaryOptions.SectionName));
+builder.Services.AddScoped<LocalImageStorageService>();
+if (cloudinaryOptions.IsConfigured)
+{
+    builder.Services.AddSingleton(_ => new CloudinaryDotNet.Cloudinary(
+        new CloudinaryDotNet.Account(cloudinaryOptions.CloudName, cloudinaryOptions.ApiKey, cloudinaryOptions.ApiSecret))
+    {
+        Api = { Secure = true },
+    });
+    builder.Services.AddScoped<IImageStorageService, CloudinaryImageStorageService>();
+}
+else
+{
+    builder.Services.AddScoped<IImageStorageService>(sp => sp.GetRequiredService<LocalImageStorageService>());
+}
 builder.Services.AddSingleton(TimeProvider.System);
 
 // Weather (Open-Meteo) with in-memory caching
@@ -182,6 +198,11 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     var startupLogger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+    if (cloudinaryOptions.IsConfigured)
+        startupLogger.LogInformation("Spot photos are stored in Cloudinary (cloud {CloudName}, folder {Folder})",
+            cloudinaryOptions.CloudName, cloudinaryOptions.Folder);
+    else
+        startupLogger.LogInformation("Spot photos are stored on the local disk (wwwroot/uploads); set Cloudinary:* to use Cloudinary");
 
     // Apply pending EF Core migrations (an empty database gets all tables). Outside Development a failure
     // stops the app, so the platform marks the deployment as failed; in Development it is only logged.

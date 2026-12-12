@@ -256,7 +256,7 @@ public class PhotoSpotService(
         }
         catch
         {
-            imageStorage.Delete(upload.ImageUrl);
+            await imageStorage.DeleteAsync(upload.ImageUrl);
             throw;
         }
 
@@ -268,13 +268,13 @@ public class PhotoSpotService(
 
     /// <summary>
     /// Deletes an uploaded photo (<c>/uploads/...</c>) from disk unless another spot still points at it.
-    /// Call after the change is saved. Remote URLs are ignored by <see cref="IImageStorageService.Delete"/>.
+    /// Call after the change is saved. Remote URLs are ignored by <see cref="IImageStorageService.DeleteAsync"/>.
     /// </summary>
     private async Task DeleteUploadIfUnusedAsync(string? imageUrl, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(imageUrl) || await db.PhotoSpots.AnyAsync(s => s.ImageUrl == imageUrl, ct))
             return;
-        imageStorage.Delete(imageUrl);
+        await imageStorage.DeleteAsync(imageUrl);
     }
 
     private static void Apply(PhotoSpot spot, PhotoSpotRequest request)

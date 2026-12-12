@@ -38,7 +38,7 @@ public class AccountDeletionService(
         foreach (var url in imageUrls)
         {
             if (!await db.PhotoSpots.AnyAsync(s => s.ImageUrl == url, CancellationToken.None))
-                imageStorage.Delete(url); // ignores remote URLs and seed photos
+                await imageStorage.DeleteAsync(url); // ignores remote URLs and seed photos
         }
     }
 }
