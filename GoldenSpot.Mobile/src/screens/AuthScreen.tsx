@@ -4,6 +4,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text
 
 import { getErrorMessage, getFieldErrors } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import PrivacyPolicyLink from '../components/PrivacyPolicyLink';
 import { Button, ErrorBox, PasswordField, TextField } from '../components/ui';
 import { API_BASE_URL } from '../config';
 import { colors, radius, spacing } from '../theme';
@@ -175,6 +176,10 @@ export default function AuthScreen() {
           {error && <ErrorBox message={error} />}
 
           <Button title={isRegister ? 'Załóż konto' : 'Zaloguj się'} onPress={submit} loading={submitting} />
+          {isRegister && (
+            <Text style={styles.consent}>Zakładając konto, akceptujesz zasady przetwarzania danych opisane w polityce prywatności.</Text>
+          )}
+          <PrivacyPolicyLink />
         </View>
         <Text style={styles.footer}>API: {API_BASE_URL}</Text>
       </ScrollView>
@@ -201,5 +206,6 @@ const styles = StyleSheet.create({
   segmentText: { color: colors.textMuted, fontWeight: '600' },
   segmentTextActive: { color: colors.gold },
   form: { gap: spacing.lg },
+  consent: { color: colors.textFaint, fontSize: 12, textAlign: 'center', marginBottom: -spacing.sm },
   footer: { color: colors.textFaint, fontSize: 11, textAlign: 'center', marginTop: spacing.lg },
 });

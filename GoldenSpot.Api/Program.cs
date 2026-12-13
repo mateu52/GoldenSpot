@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json.Serialization;
 using GoldenSpot.Api.Data;
+using GoldenSpot.Api.Legal;
 using GoldenSpot.Api.OpenApi;
 using GoldenSpot.Api.Options;
 using GoldenSpot.Api.Services;
@@ -329,6 +330,13 @@ app.MapGet("/health", async (AppDbContext db, CancellationToken ct) =>
             ? Results.Ok(new { status = "ok" })
             : Results.Json(new { status = "database unavailable" }, statusCode: StatusCodes.Status503ServiceUnavailable);
     })
+    .AllowAnonymous()
+    .ExcludeFromDescription();
+
+// Public privacy policy (required by Google Play; linked from the store listing and the app).
+app.MapGet("/privacy", (IConfiguration config) => Results.Content(
+        PrivacyPolicyPage.Render(config[PrivacyPolicyPage.ContactEmailSetting]),
+        "text/html; charset=utf-8"))
     .AllowAnonymous()
     .ExcludeFromDescription();
 

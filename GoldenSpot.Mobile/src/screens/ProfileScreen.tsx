@@ -6,6 +6,7 @@ import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Tex
 import { getErrorMessage, profileApi, spotsApi } from '../api/client';
 import type { PhotoSpotResponse, ProfileResponse } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import PrivacyPolicyLink from '../components/PrivacyPolicyLink';
 import SpotRow from '../components/SpotRow';
 import { AdminBadge, Avatar, ProfileStatsGrid } from '../components/ProfileParts';
 import { Button, CenteredMessage, ErrorBox, type IconName } from '../components/ui';
@@ -188,6 +189,7 @@ function ProfileHome({ navigation, route }: Props) {
       >
         <Text style={styles.deleteAccountText}>Usuń konto</Text>
       </Pressable>
+      <PrivacyPolicyLink />
       <Text style={styles.footer}>API: {API_BASE_URL}</Text>
     </View>
   );

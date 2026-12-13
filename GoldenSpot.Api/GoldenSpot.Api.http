@@ -188,3 +188,6 @@ Authorization: Bearer {{token}}
 
 ### Health check (Railway healthcheckPath): 200 when the database answers, 503 otherwise
 GET {{GoldenSpot.Api_HostAddress}}/health
+
+### Privacy policy page (public HTML, linked from Google Play and the app)
+GET {{GoldenSpot.Api_HostAddress}}/privacy

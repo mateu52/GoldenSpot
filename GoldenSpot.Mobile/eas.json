@@ -11,13 +11,18 @@
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://goldenspot-api.onrender.com"
-      }
+      },
+      "environment": "preview"
     },
     "production": {
       "autoIncrement": true,
       "android": {
         "buildType": "app-bundle"
-      }
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://goldenspot-api.onrender.com"
+      },
+      "environment": "production"
     }
   },
   "submit": {
